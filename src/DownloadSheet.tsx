@@ -3,13 +3,13 @@
 // progresso REAL %/MB, cancelar e instalação pelo instalador do Android.
 // Fechar a folha não cancela: o download continua e o card da tela
 // inicial mostra o mesmo progresso.
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, Animated, Pressable, StyleSheet, Text, View } from 'react-native';
 import { AppIcon, PressScale, Sheet, isReducedMotion } from './components';
 import {
   cancelDownload, installDownload, openInstallPermission, startDownload, useDownloads,
 } from './downloads';
-import { C } from './theme';
+import { useTheme, type Palette } from './theme';
 import type { CatalogApp } from './types';
 import { fmtMB } from './utils';
 
@@ -20,6 +20,8 @@ export function DownloadSheet({
   onClose: () => void;
   onDone: () => void;
 }) {
+  const { C } = useTheme();
+  const styles = useMemo(() => makeStyles(C), [C]);
   const downloads = useDownloads();
   const state = app ? downloads[app.id] : undefined;
   const stage = state?.stage ?? 'downloading';
@@ -126,9 +128,9 @@ export function DownloadSheet({
               disabled={stage !== 'ready'}
             >
               {stage === 'installing' ? (
-                <ActivityIndicator color="#fff" />
+                <ActivityIndicator color={C.onAccent} />
               ) : (
-                <Text style={styles.btnMainTxt}>Instalar</Text>
+                <Text style={[styles.btnMainTxt, stage !== 'ready' && { color: C.mut }]}>Instalar</Text>
               )}
             </PressScale>
           )}
@@ -149,7 +151,7 @@ export function DownloadSheet({
   );
 }
 
-const styles = StyleSheet.create({
+const makeStyles = (C: Palette) => StyleSheet.create({
   head: { flexDirection: 'row', gap: 16, alignItems: 'center', marginBottom: 18 },
   name: { fontSize: 22, fontWeight: '700', color: C.ink },
   sub: { fontSize: 15, color: C.green, fontWeight: '600', marginTop: 2 },
@@ -157,13 +159,14 @@ const styles = StyleSheet.create({
   progressRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-end' },
   progressLabel: { fontSize: 15, color: C.ink, fontWeight: '600' },
   pct: { fontSize: 26, fontWeight: '800', color: C.green },
-  barTrack: { height: 14, borderRadius: 7, backgroundColor: '#e8e6dc', overflow: 'hidden', marginTop: 8 },
+  barTrack: { height: 14, borderRadius: 7, backgroundColor: C.softCircle, overflow: 'hidden', marginTop: 8 },
   barFill: { height: '100%', borderRadius: 7, backgroundColor: C.green },
   hint: { fontSize: 13.5, color: C.mut, marginTop: 10 },
   error: { fontSize: 14.5, color: C.danger, marginTop: 12, lineHeight: 20 },
   actions: { flexDirection: 'row', gap: 12, marginTop: 20 },
   btnOutline: {
-    height: 50, borderRadius: 25, borderWidth: 1.5, borderColor: C.mut,
+    height: 50, borderRadius: 25, borderWidth: 1.5, borderColor: C.lineL,
+    backgroundColor: C.white,
     alignItems: 'center', justifyContent: 'center',
   },
   btnOutlineTxt: { fontSize: 16, fontWeight: '600', color: C.ink },
@@ -171,8 +174,8 @@ const styles = StyleSheet.create({
     height: 50, borderRadius: 25, backgroundColor: C.green,
     alignItems: 'center', justifyContent: 'center',
   },
-  btnDisabled: { backgroundColor: '#cdcdc6' },
-  btnMainTxt: { fontSize: 16, fontWeight: '700', color: '#fff' },
+  btnDisabled: { backgroundColor: C.softCircle },
+  btnMainTxt: { fontSize: 16, fontWeight: '700', color: C.onAccent },
   link: { color: C.green, fontWeight: '700', fontSize: 15, textAlign: 'center' },
   foot: { fontSize: 13, color: C.mut, marginTop: 16, lineHeight: 18 },
 });

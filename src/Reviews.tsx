@@ -1,7 +1,8 @@
 // Notas e avaliações + comentários (mesmos dados do site), no estilo da
-// referência aprovada adaptado ao tema claro verde/dourado: resumo com
-// média e barras reais, carrossel horizontal de comentários espiando o
-// próximo e janela completa com chips de filtro e ordenação.
+// referência aprovada adaptado ao tema (claro/escuro/festivo): resumo
+// com média e barras reais, carrossel horizontal de comentários
+// espiando o próximo e janela completa com chips de filtro e
+// ordenação. Abaixo do título, o cartão discreto do GitHub do Gabriel.
 // O carrossel e a janela completa são duas renderizações dos mesmos
 // dados: cada uma tem identidade e handlers próprios (menu, respostas,
 // editor), para um toque numa nunca abrir o editor na outra.
@@ -9,18 +10,19 @@
 // rascunho só viram nota ao salvar — fechar sem salvar reverte.
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  ActivityIndicator, Alert, Animated, Easing, Modal, Pressable, ScrollView,
-  StyleSheet, Text, TextInput, View, useWindowDimensions,
+  ActivityIndicator, Alert, Animated, Easing, Linking, Modal, Pressable,
+  ScrollView, StyleSheet, Text, TextInput, View, useWindowDimensions,
 } from 'react-native';
 import {
   deleteReply, deleteReview, friendlyApiError, postReply, postReview, postVote,
 } from './api';
 import {
   AnimatedCollapse, AppIcon, Avatar, BackButton, CheckIcon, CircleArrow,
-  DotsIcon, PressScale, Sheet, SortIcon, Stars, animateLayout, isReducedMotion,
+  CollapseOut, DotsIcon, PressScale, Sheet, SortIcon, Stars, animateLayout,
+  isReducedMotion,
 } from './components';
 import type { CloudUser } from './firebase';
-import { C } from './theme';
+import { useTheme, type Palette } from './theme';
 import type { AppStats, CatalogApp, Review } from './types';
 import { fmtDateShort, relativeDayLabel } from './utils';
 
@@ -44,9 +46,24 @@ const SORTS: { key: Sort; label: string }[] = [
   { key: 'recent', label: 'Mais recentes' },
   { key: 'oldest', label: 'Mais antigos' },
 ];
+// Cores de voto (fixas de propósito: verde no like, vermelho no dislike,
+// em qualquer tema).
+const LIKE_COLOR = '#159947';
+const DISLIKE_COLOR = '#d93a2b';
+const PENDING_TTL_MS = 10 * 60 * 1000;
+
+const wait = (ms: number) =>
+  new Promise<void>((resolve) => setTimeout(resolve, isReducedMotion() ? 0 : ms));
+
+const isLoginError = (e: any) => {
+  const code = String(e?.code ?? e?.message ?? '');
+  return code.includes('login-required') || code.includes('invalid-login');
+};
 
 /** Barra da distribuição enchendo suave até o valor real. */
 function DistBar({ pct, index }: { pct: number; index: number }) {
+  const { C } = useTheme();
+  const styles = useMemo(() => makeStyles(C, false), [C]);
   const w = useState(() => new Animated.Value(0))[0];
   useEffect(() => {
     Animated.timing(w, {
@@ -69,53 +86,80 @@ function DistBar({ pct, index }: { pct: number; index: number }) {
   );
 }
 
-
 /**
- * Mãozinha desenhada (sem emoji): vazada (só contorno) sem voto e
- * preenchida com cor ao votar — verde no like, vermelho no dislike.
+ * Mãozinha desenhada estilo YouTube (sem marca, sem emoji): silhueta
+ * de polegar para cima/baixo. Sem voto é vazada (contorno na cor
+ * secundária, miolo na cor da superfície); votado, preenchida —
+ * verde no like, vermelho no dislike.
  */
-function ThumbIcon({ kind, filled }: { kind: 'up' | 'down'; filled: boolean }) {
-  const color = kind === 'up' ? C.green : C.danger;
-  const part = {
-    position: 'absolute' as const,
-    borderWidth: 1.8,
-    borderColor: filled ? color : C.mut,
-    backgroundColor: filled ? color : 'transparent',
-  };
+function ThumbIcon({
+  kind, filled, surface,
+}: {
+  kind: 'up' | 'down';
+  filled: boolean;
+  surface: string;
+}) {
+  const { C } = useTheme();
+  const voteColor = kind === 'up' ? LIKE_COLOR : DISLIKE_COLOR;
+  const outline = filled ? voteColor : C.mut;
+  const inner = filled ? voteColor : surface;
+  const silhouette = (color: string) => (
+    <>
+      {/* pulso */}
+      <View style={{ position: 'absolute', left: 1, top: 12, width: 6.5, height: 12, borderRadius: 2, backgroundColor: color }} />
+      {/* mão fechada */}
+      <View style={{ position: 'absolute', left: 8.5, top: 11, width: 15, height: 13, borderRadius: 5, backgroundColor: color }} />
+      {/* dedos */}
+      <View style={{ position: 'absolute', left: 14, top: 8.5, width: 9.5, height: 7, borderRadius: 3.5, backgroundColor: color }} />
+      {/* polegar para cima */}
+      <View
+        style={{
+          position: 'absolute', left: 8, top: 0, width: 8, height: 15, borderRadius: 4,
+          backgroundColor: color, transform: [{ rotate: '-18deg' }],
+        }}
+      />
+    </>
+  );
   return (
     <View
       style={{
-        width: 24, height: 24,
+        width: 26, height: 26,
         transform: [{ rotate: kind === 'down' ? '180deg' : '0deg' }],
       }}
     >
-      {/* pulso */}
-      <View style={[part, { left: 1, top: 11, width: 6, height: 11, borderRadius: 2 }]} />
-      {/* mão fechada */}
-      <View style={[part, { left: 8, top: 10, width: 14, height: 12, borderRadius: 4 }]} />
-      {/* polegar para cima */}
+      {silhouette(outline)}
+      {/* miolo menor por cima = efeito vazado quando não votou */}
       <View
-        style={[
-          part,
-          {
-            left: 8, top: 0, width: 7, height: 13, borderRadius: 4,
-            transform: [{ rotate: '-16deg' }],
-          },
-        ]}
+        style={{
+          position: 'absolute', left: 0, top: 0, width: 26, height: 26,
+          transform: [{ scale: filled ? 1 : 0.8 }],
+        }}
+      >
+        {silhouette(inner)}
+      </View>
+      {/* separação do pulso */}
+      <View
+        style={{
+          position: 'absolute', left: 7.6, top: 12.5, width: 1.8, height: 11,
+          borderRadius: 1, backgroundColor: filled ? surface : outline,
+        }}
       />
     </View>
   );
 }
 
-/** Polegar de voto com pop ao votar/desvotar. */
+/** Polegar de voto com pop imediato ao tocar (resposta otimista). */
 function ThumbButton({
-  kind, count, voted, onPress,
+  kind, count, voted, surface, onPress,
 }: {
   kind: 'up' | 'down';
   count?: number;
   voted: boolean;
+  surface: string;
   onPress: () => void;
 }) {
+  const { C } = useTheme();
+  const styles = useMemo(() => makeStyles(C, false), [C]);
   const scale = useState(() => new Animated.Value(1))[0];
   const first = useRef(true);
   useEffect(() => {
@@ -133,16 +177,16 @@ function ThumbButton({
       accessibilityRole="button"
       accessibilityState={{ selected: voted }}
       accessibilityLabel={kind === 'up' ? 'Achei útil' : 'Não achei útil'}
-      style={styles.thumbBtn}
+      style={({ pressed }) => [styles.thumbBtn, pressed && { opacity: 0.65 }]}
     >
       <Animated.View style={{ transform: [{ scale }] }}>
-        <ThumbIcon kind={kind} filled={voted} />
+        <ThumbIcon kind={kind} filled={voted} surface={surface} />
       </Animated.View>
       {count !== undefined ? (
         <Text
           style={[
             styles.thumbCount,
-            voted && { color: kind === 'up' ? C.green : C.danger },
+            voted && { color: kind === 'up' ? LIKE_COLOR : DISLIKE_COLOR },
           ]}
         >
           {count}
@@ -154,6 +198,8 @@ function ThumbButton({
 
 /** Rótulo da nota escolhida (Péssimo…Ótimo) com entrada suave. */
 function RatingLabel({ stars }: { stars: number }) {
+  const { C, isDark } = useTheme();
+  const styles = useMemo(() => makeStyles(C, isDark), [C, isDark]);
   const anim = useState(() => new Animated.Value(0))[0];
   useEffect(() => {
     anim.setValue(isReducedMotion() ? 1 : 0);
@@ -178,6 +224,19 @@ function RatingLabel({ stars }: { stars: number }) {
   );
 }
 
+interface VoteOverride {
+  myVote: 'up' | 'down' | null;
+  up: number;
+  down: number;
+}
+
+type PendingAction =
+  | { kind: 'form'; stars: number | null; at: number }
+  | { kind: 'submitReview'; at: number }
+  | { kind: 'replyOpen'; scope: Scope; reviewId: string; at: number }
+  | { kind: 'replySubmit'; scope: Scope; reviewId: string; at: number }
+  | { kind: 'vote'; reviewId: string; vote: 'up' | 'down'; at: number };
+
 export function Reviews({
   app, stats, user, onRequireLogin, reload, formRequest, onFormClose,
   registerBack,
@@ -194,14 +253,24 @@ export function Reviews({
   /** Registra o voltar da janela completa na pilha do voltar Android. */
   registerBack?: (fn: (() => boolean) | null) => void;
 }) {
+  const { C, isDark } = useTheme();
+  const styles = useMemo(() => makeStyles(C, isDark), [C, isDark]);
   const { width: SCREEN_W } = useWindowDimensions();
   const [filter, setFilter] = useState<Filter>('all');
   const [sort, setSort] = useState<Sort>('relevant');
   const [sortOpen, setSortOpen] = useState(false);
   const [formOpen, setFormOpen] = useState(false);
   const [formStars, setFormStars] = useState(5);
+  // Estrelas exibidas na folha: começam em 0 e sobem em cascata até a
+  // nota tocada, para a folha abrir na hora sem perder a animação.
+  const [displayStars, setDisplayStars] = useState(5);
   const [formText, setFormText] = useState('');
-  const [busy, setBusy] = useState(false);
+  const [formBusy, setFormBusy] = useState(false);
+  const [replyBusy, setReplyBusy] = useState(false);
+  const formBusyRef = useRef(false);
+  const replyBusyRef = useRef(false);
+  const formDirtyRef = useRef(false);
+  const formPresetRef = useRef<number | null>(null);
 
   // Estado por renderização: carrossel e janela completa nunca se misturam.
   const [menuFor, setMenuFor] = useState<Record<Scope, string | null>>({
@@ -220,13 +289,55 @@ export function Reviews({
     carousel: {}, full: {},
   });
 
-  const reviews = stats?.reviews ?? [];
+  // Votos otimistas: a tela muda no toque; o servidor confirma atrás.
+  const [voteOverrides, setVoteOverrides] = useState<Record<string, VoteOverride>>({});
+  const voteChainRef = useRef<Record<string, Promise<void>>>({});
+  const voteSeqRef = useRef<Record<string, number>>({});
+  const [voteTick, setVoteTick] = useState(0);
+
+  // Apagar animado: encolhe/desvanece já, mas só some de verdade
+  // depois que o servidor confirma; se falhar, reabre e avisa.
+  const [deletingReview, setDeletingReview] = useState(false);
+  const [deletingReplies, setDeletingReplies] = useState<string[]>([]);
+
+  // Ação interrompida pelo login: retomada sozinha após entrar.
+  const pendingRef = useRef<PendingAction | null>(null);
+
+  const baseReviews = stats?.reviews ?? [];
+  const reviews = useMemo(
+    () =>
+      baseReviews.map((r) => {
+        const o = voteOverrides[r.id];
+        return o
+          ? { ...r, myVote: o.myVote, helpfulUp: o.up, helpfulDown: o.down }
+          : r;
+      }),
+    [baseReviews, voteOverrides],
+  );
   const mine = reviews.find((r) => r.mine) ?? null;
   const dist = useMemo(() => {
     const d = [0, 0, 0, 0, 0];
     for (const r of reviews) if (r.stars >= 1 && r.stars <= 5) d[r.stars - 1]++;
     return d;
   }, [reviews]);
+
+  // Override de voto some quando o servidor já reflete o voto e não há
+  // envio em andamento para aquela avaliação.
+  useEffect(() => {
+    setVoteOverrides((prev) => {
+      let changed = false;
+      const next = { ...prev };
+      for (const r of baseReviews) {
+        const o = next[r.id];
+        if (o && o.myVote === r.myVote && !voteChainRef.current[r.id]) {
+          delete next[r.id];
+          changed = true;
+        }
+      }
+      return changed ? next : prev;
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [baseReviews, voteTick]);
 
   const byRelevance = useCallback(
     (list: Review[]) =>
@@ -291,17 +402,48 @@ export function Reviews({
   const openForm = useCallback(
     (presetStars?: number | null) => {
       if (!user) {
-        // Sem login não há formulário: o rascunho das estrelas reverte.
+        // Sem login: guarda o pedido (com a nota tocada) e retoma
+        // sozinho depois de entrar — antes o pedido se perdia e a
+        // estrela "não funcionava de primeira".
+        pendingRef.current = { kind: 'form', stars: presetStars ?? null, at: Date.now() };
         onFormClose?.();
         onRequireLogin();
         return;
       }
-      setFormStars(presetStars ?? mine?.stars ?? 5);
+      formPresetRef.current = presetStars ?? null;
+      formDirtyRef.current = false;
+      const stars = presetStars ?? mine?.stars ?? 5;
+      setFormStars(stars);
+      setDisplayStars(0);
       setFormText(mine?.text ?? '');
       setFormOpen(true);
     },
     [user, mine, onRequireLogin, onFormClose],
   );
+
+  // Cascata das estrelas dentro da folha, logo ao abrir.
+  useEffect(() => {
+    if (!formOpen) return;
+    const t = setTimeout(
+      () => setDisplayStars(formStars),
+      isReducedMotion() ? 0 : 90,
+    );
+    return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [formOpen]);
+
+  // Se as estatísticas chegarem depois de a folha abrir (minha
+  // avaliação ainda desconhecida) e nada foi digitado, sincroniza —
+  // nunca apaga o texto existente ao salvar.
+  useEffect(() => {
+    if (!formOpen || formDirtyRef.current || !mine) return;
+    setFormText(mine.text ?? '');
+    if (formPresetRef.current === null) {
+      setFormStars(mine.stars);
+      setDisplayStars(mine.stars);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [stats, formOpen]);
 
   // Estrelas do topo / "Escreva uma resenha": abre o mesmo formulário.
   const lastNonce = useRef(0);
@@ -313,52 +455,108 @@ export function Reviews({
   }, [formRequest?.nonce]);
 
   async function submitReview() {
-    setBusy(true);
+    if (formBusyRef.current) return;
+    if (!user) {
+      pendingRef.current = { kind: 'submitReview', at: Date.now() };
+      onRequireLogin();
+      return;
+    }
+    formBusyRef.current = true;
+    setFormBusy(true);
     try {
       await postReview(app.id, formStars, formText.trim().slice(0, 500));
-      await reload();
+      await reload().catch(() => {});
       closeForm();
     } catch (e) {
-      Alert.alert('Avaliação', friendlyApiError(e));
+      if (isLoginError(e)) {
+        // Sessão venceu: mantém a folha com o texto e retoma o envio
+        // sozinho depois do login.
+        pendingRef.current = { kind: 'submitReview', at: Date.now() };
+        onRequireLogin();
+      } else {
+        Alert.alert('Avaliação', friendlyApiError(e));
+      }
     } finally {
-      setBusy(false);
+      formBusyRef.current = false;
+      setFormBusy(false);
     }
   }
 
   function confirmDeleteReview() {
     Alert.alert('Apagar sua avaliação?', 'Ela some da loja, junto com respostas e votos ligados a ela.', [
       { text: 'Cancelar', style: 'cancel' },
-      {
-        text: 'Apagar', style: 'destructive',
-        onPress: async () => {
-          setBusy(true);
-          try {
-            await deleteReview(app.id);
-            await reload();
-            closeForm();
-          } catch (e) {
-            Alert.alert('Avaliação', friendlyApiError(e));
-          } finally {
-            setBusy(false);
-          }
-        },
-      },
+      { text: 'Apagar', style: 'destructive', onPress: () => void doDeleteReview() },
     ]);
   }
 
-  /* ---------------- Votos e respostas ---------------- */
-  async function vote(r: Review, v: 'up' | 'down') {
-    if (!user) return onRequireLogin();
+  async function doDeleteReview() {
+    if (formOpen) closeForm();
+    setMenuFor({ carousel: null, full: null });
+    setDeletingReview(true);
     try {
-      await postVote(app.id, r.id, r.myVote === v ? null : v);
-      await reload();
+      // Animação e servidor em paralelo: o card encolhe já, mas só
+      // sai da lista (reload) depois da confirmação do servidor.
+      await Promise.all([wait(360), deleteReview(app.id)]);
+      await reload().catch(() => {});
+      setDeletingReview(false);
     } catch (e) {
-      Alert.alert('Voto', friendlyApiError(e));
+      setDeletingReview(false); // reabre do mesmo jeito
+      Alert.alert('Avaliação', friendlyApiError(e));
     }
   }
 
+  /* ---------------- Votos e respostas ---------------- */
+  function vote(r: Review, v: 'up' | 'down') {
+    if (!user) {
+      pendingRef.current = { kind: 'vote', reviewId: r.id, vote: v, at: Date.now() };
+      onRequireLogin();
+      return;
+    }
+    const nextVote = r.myVote === v ? null : v;
+    const up = Math.max(
+      0,
+      r.helpfulUp + (nextVote === 'up' ? 1 : 0) - (r.myVote === 'up' ? 1 : 0),
+    );
+    const down = Math.max(
+      0,
+      r.helpfulDown + (nextVote === 'down' ? 1 : 0) - (r.myVote === 'down' ? 1 : 0),
+    );
+    // Resposta imediata: mão preenchida e contagem mudam no toque.
+    setVoteOverrides((prev) => ({ ...prev, [r.id]: { myVote: nextVote, up, down } }));
+    const seq = (voteSeqRef.current[r.id] ?? 0) + 1;
+    voteSeqRef.current[r.id] = seq;
+    // Envios da mesma avaliação em fila, na ordem dos toques.
+    const prevChain = voteChainRef.current[r.id] ?? Promise.resolve();
+    const chain = prevChain.then(async () => {
+      try {
+        await postVote(app.id, r.id, nextVote);
+        if (voteSeqRef.current[r.id] === seq) void reload().catch(() => {});
+      } catch (e) {
+        if (voteSeqRef.current[r.id] === seq) {
+          // Falhou: volta ao estado do servidor e avisa.
+          setVoteOverrides((prev) => {
+            const next = { ...prev };
+            delete next[r.id];
+            return next;
+          });
+          Alert.alert('Voto', friendlyApiError(e));
+        }
+      } finally {
+        if (voteSeqRef.current[r.id] === seq) {
+          delete voteChainRef.current[r.id];
+          setVoteTick((t) => t + 1);
+        }
+      }
+    });
+    voteChainRef.current[r.id] = chain;
+  }
+
   function startReply(scope: Scope, r: Review) {
-    if (!user) return onRequireLogin();
+    if (!user) {
+      pendingRef.current = { kind: 'replyOpen', scope, reviewId: r.id, at: Date.now() };
+      onRequireLogin();
+      return;
+    }
     animateLayout();
     setMenuFor((m) => ({ ...m, [scope]: null }));
     setReplyTo((m) => ({ ...m, [scope]: m[scope] === r.id && !editReplyId[scope] ? null : r.id }));
@@ -368,38 +566,75 @@ export function Reviews({
 
   async function submitReply(scope: Scope, r: Review) {
     const text = replyText[scope].trim().slice(0, 500);
-    if (!text) return;
-    setBusy(true);
+    if (!text || replyBusyRef.current) return;
+    if (!user) {
+      pendingRef.current = { kind: 'replySubmit', scope, reviewId: r.id, at: Date.now() };
+      onRequireLogin();
+      return;
+    }
+    replyBusyRef.current = true;
+    setReplyBusy(true);
     try {
       await postReply(app.id, r.id, text, editReplyId[scope] ?? undefined);
       setReplyTo((m) => ({ ...m, [scope]: null }));
       setReplyText((m) => ({ ...m, [scope]: '' }));
       setEditReplyId((m) => ({ ...m, [scope]: null }));
       setExpanded((m) => ({ ...m, [scope]: { ...m[scope], [r.id]: true } }));
-      await reload();
+      await reload().catch(() => {});
     } catch (e) {
-      Alert.alert('Comentário', friendlyApiError(e));
+      if (isLoginError(e)) {
+        pendingRef.current = { kind: 'replySubmit', scope, reviewId: r.id, at: Date.now() };
+        onRequireLogin();
+      } else {
+        Alert.alert('Comentário', friendlyApiError(e));
+      }
     } finally {
-      setBusy(false);
+      replyBusyRef.current = false;
+      setReplyBusy(false);
     }
   }
 
   function confirmDeleteReply(replyId: string) {
     Alert.alert('Apagar seu comentário?', 'Ele some desta conversa.', [
       { text: 'Cancelar', style: 'cancel' },
-      {
-        text: 'Apagar', style: 'destructive',
-        onPress: async () => {
-          try {
-            await deleteReply(app.id, replyId);
-            await reload();
-          } catch (e) {
-            Alert.alert('Comentário', friendlyApiError(e));
-          }
-        },
-      },
+      { text: 'Apagar', style: 'destructive', onPress: () => void doDeleteReply(replyId) },
     ]);
   }
+
+  async function doDeleteReply(replyId: string) {
+    setDeletingReplies((ids) => [...ids, replyId]);
+    try {
+      await Promise.all([wait(360), deleteReply(app.id, replyId)]);
+      await reload().catch(() => {});
+      setDeletingReplies((ids) => ids.filter((id) => id !== replyId));
+    } catch (e) {
+      setDeletingReplies((ids) => ids.filter((id) => id !== replyId));
+      Alert.alert('Comentário', friendlyApiError(e));
+    }
+  }
+
+  /* -------- Retoma a ação interrompida assim que o login entra -------- */
+  useEffect(() => {
+    if (!user) return;
+    const pending = pendingRef.current;
+    if (!pending) return;
+    pendingRef.current = null;
+    if (Date.now() - pending.at > PENDING_TTL_MS) return;
+    if (pending.kind === 'form') {
+      openForm(pending.stars);
+    } else if (pending.kind === 'submitReview') {
+      void submitReview();
+    } else if (pending.kind === 'vote') {
+      const r = reviews.find((x) => x.id === pending.reviewId);
+      if (r) vote(r, pending.vote);
+    } else {
+      const r = reviews.find((x) => x.id === pending.reviewId);
+      if (!r) return;
+      if (pending.kind === 'replyOpen') startReply(pending.scope, r);
+      else void submitReply(pending.scope, r);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [user?.uid]);
 
   const filterLabel = FILTERS.find((f) => f.key === filter)?.label ?? 'Todos';
   const sortLabel = SORTS.find((s) => s.key === sort)?.label ?? 'Mais relevantes';
@@ -466,36 +701,41 @@ export function Reviews({
 
         {expanded[scope][r.id] &&
           r.replies.map((rp) => (
-            <View key={`${scope}-reply-${rp.id}`} style={styles.reply}>
-              <Avatar name={rp.name} photo={rp.photo} size={30} />
-              <View style={{ flex: 1 }}>
-                <Text style={styles.rName}>
-                  {rp.name}{rp.mine ? ' (você)' : ''}{' '}
-                  <Text style={styles.rDate}>
-                    {fmtDateShort(rp.createdAt)}{rp.edited ? ' · editado' : ''}
+            <CollapseOut
+              key={`${scope}-reply-${rp.id}`}
+              active={deletingReplies.includes(rp.id)}
+            >
+              <View style={styles.reply}>
+                <Avatar name={rp.name} photo={rp.photo} size={30} />
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.rName}>
+                    {rp.name}{rp.mine ? ' (você)' : ''}{' '}
+                    <Text style={styles.rDate}>
+                      {fmtDateShort(rp.createdAt)}{rp.edited ? ' · editado' : ''}
+                    </Text>
                   </Text>
-                </Text>
-                <Text style={styles.rText}>{rp.text}</Text>
-                {rp.mine ? (
-                  <View style={{ flexDirection: 'row', gap: 18, marginTop: 2 }}>
-                    <Pressable
-                      onPress={() => {
-                        animateLayout();
-                        setReplyTo((m) => ({ ...m, [scope]: r.id }));
-                        setEditReplyId((m) => ({ ...m, [scope]: rp.id }));
-                        setReplyText((m) => ({ ...m, [scope]: rp.text }));
-                      }}
-                      hitSlop={6}
-                    >
-                      <Text style={styles.replyLink}>Editar</Text>
-                    </Pressable>
-                    <Pressable onPress={() => confirmDeleteReply(rp.id)} hitSlop={6}>
-                      <Text style={[styles.replyLink, { color: C.danger }]}>Apagar</Text>
-                    </Pressable>
-                  </View>
-                ) : null}
+                  <Text style={styles.rText}>{rp.text}</Text>
+                  {rp.mine ? (
+                    <View style={{ flexDirection: 'row', gap: 18, marginTop: 2 }}>
+                      <Pressable
+                        onPress={() => {
+                          animateLayout();
+                          setReplyTo((m) => ({ ...m, [scope]: r.id }));
+                          setEditReplyId((m) => ({ ...m, [scope]: rp.id }));
+                          setReplyText((m) => ({ ...m, [scope]: rp.text }));
+                        }}
+                        hitSlop={6}
+                      >
+                        <Text style={styles.replyLink}>Editar</Text>
+                      </Pressable>
+                      <Pressable onPress={() => confirmDeleteReply(rp.id)} hitSlop={6}>
+                        <Text style={[styles.replyLink, { color: C.danger }]}>Apagar</Text>
+                      </Pressable>
+                    </View>
+                  ) : null}
+                </View>
               </View>
-            </View>
+            </CollapseOut>
           ))}
 
         {replyTo[scope] === r.id ? (
@@ -524,7 +764,7 @@ export function Reviews({
                   <Text style={styles.replyLink}>Cancelar</Text>
                 </Pressable>
                 <Pressable
-                  style={[styles.sendBtn, (!replyText[scope].trim() || busy) && { opacity: 0.5 }]}
+                  style={[styles.sendBtn, (!replyText[scope].trim() || replyBusy) && { opacity: 0.5 }]}
                   onPress={() => void submitReply(scope, r)}
                 >
                   <Text style={styles.sendTxt}>{editReplyId[scope] ? 'Salvar' : 'Enviar'}</Text>
@@ -577,70 +817,84 @@ export function Reviews({
 
   function renderCarouselCard(r: Review) {
     return (
-      <View key={`carousel-${r.id}`} style={[styles.card, { width: cardW }]}>
-        {renderHead('carousel', r, 36)}
-        {r.text ? (
-          <Text style={styles.rText} numberOfLines={5} ellipsizeMode="tail">
-            {r.text}
-          </Text>
-        ) : (
-          <Text style={[styles.rText, { color: C.mut }]}>Avaliação sem comentário.</Text>
-        )}
-        {renderReplies('carousel', r)}
-        <View style={{ flex: 1 }} />
-        <View style={styles.usefulRow}>
-          <Text style={styles.usefulQ}>Você achou esta avaliação útil?</Text>
-          <View style={{ flexDirection: 'row', gap: 6, alignItems: 'center' }}>
-            <ThumbButton
-              kind="up"
-              count={r.helpfulUp}
-              voted={r.myVote === 'up'}
-              onPress={() => void vote(r, 'up')}
-            />
-            <ThumbButton
-              kind="down"
-              count={r.helpfulDown}
-              voted={r.myVote === 'down'}
-              onPress={() => void vote(r, 'down')}
-            />
+      <CollapseOut
+        key={`carousel-${r.id}`}
+        active={deletingReview && r.mine}
+        axis="horizontal"
+        fixedWidth={cardW}
+        gap={cardGap}
+      >
+        <View style={[styles.card, { width: cardW }]}>
+          {renderHead('carousel', r, 36)}
+          {r.text ? (
+            <Text style={styles.rText} numberOfLines={5} ellipsizeMode="tail">
+              {r.text}
+            </Text>
+          ) : (
+            <Text style={[styles.rText, { color: C.mut }]}>Avaliação sem comentário.</Text>
+          )}
+          {renderReplies('carousel', r)}
+          <View style={{ flex: 1 }} />
+          <View style={styles.usefulRow}>
+            <Text style={styles.usefulQ}>Você achou esta avaliação útil?</Text>
+            <View style={{ flexDirection: 'row', gap: 6, alignItems: 'center' }}>
+              <ThumbButton
+                kind="up"
+                count={r.helpfulUp}
+                voted={r.myVote === 'up'}
+                surface={C.white}
+                onPress={() => vote(r, 'up')}
+              />
+              <ThumbButton
+                kind="down"
+                count={r.helpfulDown}
+                voted={r.myVote === 'down'}
+                surface={C.white}
+                onPress={() => vote(r, 'down')}
+              />
+            </View>
           </View>
         </View>
-      </View>
+      </CollapseOut>
     );
   }
 
   function renderFullItem(r: Review) {
     return (
-      <View key={`full-${r.id}`} style={styles.fullItem}>
-        {renderHead('full', r, 40)}
-        {r.text ? <Text style={styles.rText}>{r.text}</Text> : null}
-        {r.helpfulUp > 0 ? (
-          <Text style={styles.helpfulCount}>
-            {r.helpfulUp} pessoa{r.helpfulUp > 1 ? 's acharam' : ' achou'} esta avaliação útil
-          </Text>
-        ) : null}
-        <View style={styles.usefulRow}>
-          <Text style={styles.usefulQ}>Você achou este comentário útil?</Text>
-          <View style={{ flexDirection: 'row', gap: 6, alignItems: 'center' }}>
-            <ThumbButton
-              kind="up"
-              count={r.helpfulUp}
-              voted={r.myVote === 'up'}
-              onPress={() => void vote(r, 'up')}
-            />
-            <ThumbButton
-              kind="down"
-              count={r.helpfulDown}
-              voted={r.myVote === 'down'}
-              onPress={() => void vote(r, 'down')}
-            />
+      <CollapseOut key={`full-${r.id}`} active={deletingReview && r.mine}>
+        <View style={styles.fullItem}>
+          {renderHead('full', r, 40)}
+          {r.text ? <Text style={styles.rText}>{r.text}</Text> : null}
+          {r.helpfulUp > 0 ? (
+            <Text style={styles.helpfulCount}>
+              {r.helpfulUp} pessoa{r.helpfulUp > 1 ? 's acharam' : ' achou'} esta avaliação útil
+            </Text>
+          ) : null}
+          <View style={styles.usefulRow}>
+            <Text style={styles.usefulQ}>Você achou este comentário útil?</Text>
+            <View style={{ flexDirection: 'row', gap: 6, alignItems: 'center' }}>
+              <ThumbButton
+                kind="up"
+                count={r.helpfulUp}
+                voted={r.myVote === 'up'}
+                surface={C.cream}
+                onPress={() => vote(r, 'up')}
+              />
+              <ThumbButton
+                kind="down"
+                count={r.helpfulDown}
+                voted={r.myVote === 'down'}
+                surface={C.cream}
+                onPress={() => vote(r, 'down')}
+              />
+            </View>
           </View>
+          <Pressable onPress={() => startReply('full', r)} hitSlop={6}>
+            <Text style={styles.replyLink}>Responder</Text>
+          </Pressable>
+          {renderReplies('full', r)}
         </View>
-        <Pressable onPress={() => startReply('full', r)} hitSlop={6}>
-          <Text style={styles.replyLink}>Responder</Text>
-        </Pressable>
-        {renderReplies('full', r)}
-      </View>
+      </CollapseOut>
     );
   }
 
@@ -658,6 +912,23 @@ export function Reviews({
       <Text style={styles.subtitle}>
         As avaliações são de quem baixou pela i3-Store e pelo site.
       </Text>
+
+      {/* Página do desenvolvedor no GitHub, discreta, nos comentários */}
+      <PressScale
+        style={styles.githubCard}
+        onPress={() => void Linking.openURL('https://github.com/i3ieel').catch(() => {})}
+        accessibilityLabel="Gabriel no GitHub — github.com/i3ieel"
+        accessibilityRole="link"
+      >
+        <View style={styles.githubBadge}>
+          <Text style={styles.githubBadgeTxt}>GH</Text>
+        </View>
+        <View style={{ flex: 1 }}>
+          <Text style={styles.githubName}>Gabriel no GitHub</Text>
+          <Text style={styles.githubLink}>github.com/i3ieel</Text>
+        </View>
+        <CircleArrow />
+      </PressScale>
 
       {!stats ? (
         <ActivityIndicator color={C.green} style={{ marginVertical: 18 }} />
@@ -700,6 +971,7 @@ export function Reviews({
             directionalLockEnabled
             disableIntervalMomentum
             decelerationRate="fast"
+            keyboardShouldPersistTaps="handled"
             snapToOffsets={[
               ...carouselReviews.map((_, i) => i * (cardW + cardGap)),
               carouselReviews.length * (cardW + cardGap),
@@ -760,6 +1032,7 @@ export function Reviews({
                 showsHorizontalScrollIndicator={false}
                 nestedScrollEnabled
                 directionalLockEnabled
+                keyboardShouldPersistTaps="handled"
                 style={styles.chipsScroll}
                 contentContainerStyle={styles.chipsContent}
               >
@@ -774,8 +1047,8 @@ export function Reviews({
                       style={[styles.chip, on && styles.chipOn]}
                     >
                       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-                        {on ? <CheckIcon color="#fff" size={13} /> : null}
-                        <Text style={[styles.chipTxt, on && { color: '#fff' }]}>{f.label}</Text>
+                        {on ? <CheckIcon color={C.onAccent} size={13} /> : null}
+                        <Text style={[styles.chipTxt, on && { color: C.onAccent }]}>{f.label}</Text>
                       </View>
                     </PressScale>
                   );
@@ -872,11 +1145,22 @@ export function Reviews({
           <RatingLabel stars={formStars} />
         </View>
         <View style={{ alignItems: 'center', paddingVertical: 14 }}>
-          <Stars value={formStars} size={44} onPick={setFormStars} />
+          <Stars
+            value={displayStars}
+            size={44}
+            onPick={(n) => {
+              formDirtyRef.current = true;
+              setFormStars(n);
+              setDisplayStars(n);
+            }}
+          />
         </View>
         <TextInput
           value={formText}
-          onChangeText={(t) => setFormText(t.slice(0, 500))}
+          onChangeText={(t) => {
+            formDirtyRef.current = true;
+            setFormText(t.slice(0, 500));
+          }}
           placeholder="Conte como foi usar (opcional)…"
           placeholderTextColor={C.mut}
           multiline
@@ -891,12 +1175,12 @@ export function Reviews({
           </View>
           <View style={{ flex: 1.4 }}>
             <PressScale
-              style={[styles.applyBtn, busy && { opacity: 0.6 }]}
+              style={[styles.applyBtn, formBusy && { opacity: 0.6 }]}
               onPress={() => void submitReview()}
-              disabled={busy}
+              disabled={formBusy}
             >
-              {busy ? (
-                <ActivityIndicator color="#fff" />
+              {formBusy ? (
+                <ActivityIndicator color={C.onAccent} />
               ) : (
                 <Text style={styles.applyTxt}>{mine ? 'Salvar' : 'Publicar avaliação'}</Text>
               )}
@@ -913,12 +1197,24 @@ export function Reviews({
   );
 }
 
-const styles = StyleSheet.create({
+const makeStyles = (C: Palette, isDark: boolean) => StyleSheet.create({
   headRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
   title: { fontSize: 21, fontWeight: '700', color: C.ink },
   subtitle: { color: C.mut, fontSize: 14.5, lineHeight: 20, marginTop: 6 },
+  githubCard: {
+    flexDirection: 'row', alignItems: 'center', gap: 14, marginTop: 16,
+    backgroundColor: C.white, borderWidth: 1, borderColor: C.lineL,
+    borderRadius: 22, paddingHorizontal: 16, paddingVertical: 14,
+  },
+  githubBadge: {
+    width: 48, height: 48, borderRadius: 24, backgroundColor: C.ink,
+    alignItems: 'center', justifyContent: 'center',
+  },
+  githubBadgeTxt: { color: C.cream, fontWeight: '800', fontSize: 17 },
+  githubName: { color: C.ink, fontWeight: '700', fontSize: 16.5 },
+  githubLink: { color: C.green, fontWeight: '600', fontSize: 14.5, marginTop: 2 },
   emptyCard: {
-    alignItems: 'center', backgroundColor: C.creamCard, borderWidth: 1,
+    alignItems: 'center', backgroundColor: C.white, borderWidth: 1,
     borderColor: C.lineL, borderRadius: 22, paddingVertical: 26,
     paddingHorizontal: 20, marginTop: 16, gap: 10,
   },
@@ -934,7 +1230,7 @@ const styles = StyleSheet.create({
   count: { color: C.mut, fontSize: 13, marginTop: 4 },
   distRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   distLabel: { color: C.mut, fontSize: 13, width: 12, textAlign: 'right' },
-  distTrack: { flex: 1, height: 9, borderRadius: 5, backgroundColor: '#eeece4', overflow: 'hidden' },
+  distTrack: { flex: 1, height: 9, borderRadius: 5, backgroundColor: C.softCircle, overflow: 'hidden' },
   distFill: { height: '100%', backgroundColor: C.gold, borderRadius: 5 },
   distCount: { color: C.mut, fontSize: 13, width: 26 },
   carousel: { marginHorizontal: -20, marginTop: 18 },
@@ -942,8 +1238,8 @@ const styles = StyleSheet.create({
     gap: 12, paddingHorizontal: 20, paddingVertical: 4, alignItems: 'stretch',
   },
   card: {
-    backgroundColor: C.creamCard, borderWidth: 1, borderColor: C.lineL,
-    borderRadius: 22, padding: 16, minHeight: 218,
+    backgroundColor: C.white, borderWidth: 1, borderColor: C.lineL,
+    borderRadius: 22, padding: 16, minHeight: 218, flex: 1,
   },
   seeAllCard: {
     width: 156, borderRadius: 22, borderWidth: 1, borderColor: C.lineL,
@@ -961,10 +1257,10 @@ const styles = StyleSheet.create({
   relBadge: {
     backgroundColor: C.lgold, borderRadius: 10, paddingHorizontal: 8, paddingVertical: 2,
   },
-  relBadgeTxt: { color: '#8a5a00', fontSize: 11.5, fontWeight: '700' },
+  relBadgeTxt: { color: isDark ? C.gold : '#8a5a00', fontSize: 11.5, fontWeight: '700' },
   rName: { color: C.ink, fontWeight: '600', fontSize: 15 },
   rDate: { color: C.mut, fontSize: 12.5, fontWeight: '400' },
-  rText: { color: '#333833', fontSize: 15, lineHeight: 21, marginTop: 10 },
+  rText: { color: C.ink, fontSize: 15, lineHeight: 21, marginTop: 10 },
   usefulRow: {
     flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
     gap: 10, marginTop: 14, flexWrap: 'wrap',
@@ -977,7 +1273,7 @@ const styles = StyleSheet.create({
   thumbCount: { color: C.ink, fontSize: 13.5, fontWeight: '700' },
   helpfulCount: { color: C.mut, fontSize: 13, marginTop: 12 },
   menuCard: {
-    backgroundColor: C.white, borderWidth: 1, borderColor: C.lineL, borderRadius: 16,
+    backgroundColor: C.creamCard, borderWidth: 1, borderColor: C.lineL, borderRadius: 16,
     paddingVertical: 6, marginTop: 10,
   },
   menuItem: { paddingHorizontal: 16, paddingVertical: 11 },
@@ -986,7 +1282,7 @@ const styles = StyleSheet.create({
   reply: { flexDirection: 'row', gap: 10, marginTop: 14, marginLeft: 22 },
   replyBox: { marginTop: 14, marginLeft: 22 },
   input: {
-    backgroundColor: C.cream, borderWidth: 1, borderColor: C.lineL, borderRadius: 14,
+    backgroundColor: C.white, borderWidth: 1, borderColor: C.lineL, borderRadius: 14,
     padding: 12, minHeight: 64, fontSize: 15, color: C.ink, textAlignVertical: 'top',
   },
   replyActions: {
@@ -997,15 +1293,16 @@ const styles = StyleSheet.create({
     backgroundColor: C.green, borderRadius: 18, paddingHorizontal: 18,
     paddingVertical: 8, marginTop: 6,
   },
-  sendTxt: { color: '#fff', fontWeight: '700' },
+  sendTxt: { color: C.onAccent, fontWeight: '700' },
   rateBtn: {
     marginTop: 20, height: 50, borderRadius: 25, borderWidth: 1.5, borderColor: C.green,
     alignItems: 'center', justifyContent: 'center', paddingHorizontal: 30,
+    backgroundColor: C.white,
   },
   rateBtnTxt: { color: C.green, fontWeight: '700', fontSize: 15.5 },
   fullRoot: {
-    flex: 1, backgroundColor: C.white, elevation: 12,
-    shadowColor: '#063d2e', shadowOpacity: 0.3, shadowRadius: 24,
+    flex: 1, backgroundColor: C.cream, elevation: 12,
+    shadowColor: '#000', shadowOpacity: 0.3, shadowRadius: 24,
     shadowOffset: { width: -6, height: 0 },
   },
   fullContent: { paddingHorizontal: 20, paddingTop: 48, paddingBottom: 48 },
@@ -1016,7 +1313,7 @@ const styles = StyleSheet.create({
   chipsContent: { gap: 8, paddingHorizontal: 20, paddingVertical: 2 },
   chip: {
     borderWidth: 1, borderColor: C.lineL, borderRadius: 18,
-    paddingHorizontal: 16, paddingVertical: 9, backgroundColor: C.cream,
+    paddingHorizontal: 16, paddingVertical: 9, backgroundColor: C.white,
   },
   chipOn: { backgroundColor: C.green, borderColor: C.green },
   chipTxt: { fontSize: 14, fontWeight: '600', color: C.ink },
@@ -1028,7 +1325,7 @@ const styles = StyleSheet.create({
   sortBtn: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingVertical: 6 },
   sortTxt: { color: C.mut, fontSize: 14.5, fontWeight: '600' },
   sortCard: {
-    backgroundColor: C.creamCard, borderWidth: 1, borderColor: C.lineL,
+    backgroundColor: C.white, borderWidth: 1, borderColor: C.lineL,
     borderRadius: 16, paddingVertical: 6, marginTop: 8,
   },
   fullItem: { borderTopWidth: 1, borderTopColor: C.lineL, paddingVertical: 18, marginTop: 8 },
@@ -1038,7 +1335,7 @@ const styles = StyleSheet.create({
   ratingPill: {
     backgroundColor: C.lgold, borderRadius: 14, paddingHorizontal: 14, paddingVertical: 7,
   },
-  ratingPillTxt: { color: '#8a5a00', fontWeight: '800', fontSize: 14 },
+  ratingPillTxt: { color: isDark ? C.gold : '#8a5a00', fontWeight: '800', fontSize: 14 },
   formInput: {
     backgroundColor: C.cream, borderWidth: 1, borderColor: C.lineL, borderRadius: 16,
     padding: 14, minHeight: 104, fontSize: 15.5, color: C.ink, textAlignVertical: 'top',
@@ -1054,6 +1351,6 @@ const styles = StyleSheet.create({
     height: 52, borderRadius: 26, backgroundColor: C.green,
     alignItems: 'center', justifyContent: 'center',
   },
-  applyTxt: { color: '#fff', fontWeight: '700', fontSize: 16 },
+  applyTxt: { color: C.onAccent, fontWeight: '700', fontSize: 16 },
   deleteTxt: { color: C.danger, fontWeight: '700', fontSize: 15, textAlign: 'center' },
 });

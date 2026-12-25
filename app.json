@@ -14,7 +14,7 @@
         "android.permission.POST_NOTIFICATIONS",
         "android.permission.REQUEST_INSTALL_PACKAGES"
       ],
-      "versionCode": 4
+      "versionCode": 5
     },
     "icon": "./assets/icon.png",
     "ios": {
@@ -42,11 +42,24 @@
         }
       ],
       "@react-native-google-signin/google-signin",
-      "./plugins/withStoreQueries.js"
+      "./plugins/withStoreQueries.js",
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "A i3-Store usa suas fotos só para você escolher o plano de fundo do aplicativo.",
+          "cameraPermission": false,
+          "microphonePermission": false
+        }
+      ]
     ],
     "scheme": "i3store",
     "slug": "i3-store",
-    "userInterfaceStyle": "light",
-    "version": "1.0.3"
+    "userInterfaceStyle": "automatic",
+    "version": "1.0.4",
+    "extra": {
+      "eas": {
+        "projectId": "790625b9-9145-400f-88d3-0a5ddec1bc73"
+      }
+    }
   }
 }

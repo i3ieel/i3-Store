@@ -27,9 +27,15 @@ e mesmas avaliações/comentários da loja no site
 - **Avaliações**: `/api/stats`, `/api/review`, `/api/review/reply` e
   `/api/review/vote` do servidor da loja. Uma avaliação por perfil em cada
   aplicativo, com respostas, votos, filtros e ordenação.
-- **Versão nova**: ao abrir e ao voltar ao aplicativo, compara instalado ×
-  catálogo e avisa por notificação local, uma vez por versão. Sem push
-  remoto.
+- **Versão nova**: ao abrir, ao voltar e em conferência silenciosa com a
+  loja aberta, compara instalado × catálogo e avisa por notificação, uma
+  vez por versão. O servidor recebe webhook do GitHub ao publicar release,
+  atualiza o catálogo na hora e empurra push (Expo) para os aparelhos
+  registrados; o aviso local continua como rede de segurança.
+- **Personalização**: modo claro/escuro (sol/lua na Conta), temas festivos
+  e de estação com versão clara e escura (automático: festividade da época,
+  senão a estação do ano), plano de fundo do tema, predefinido ou foto da
+  galeria com véu de legibilidade, e animações de tela por tema.
 
 ## Compilação
 

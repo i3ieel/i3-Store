@@ -1,27 +1,29 @@
-// Página do aplicativo CLARA, estilo loja (prévia v2 aprovada, telas 4-6):
-// voltar no topo (sem compartilhar no topo — ele fica no botão ao lado do
-// principal), estatísticas reais, Avaliação do app, Suporte para apps,
-// Sobre este app abrindo Detalhes, capturas, Notas e avaliações,
-// Segurança dos dados e Novidades. Detalhes desliza por cima e volta
+// Página do aplicativo estilo loja, no tema (claro/escuro/festivo):
+// voltar no topo (sem compartilhar no topo — ele fica no botão ao lado
+// do principal), estatísticas reais, Avaliação do app, Suporte para
+// apps (só desenvolvedor e e-mail), Sobre este app abrindo Detalhes
+// (onde ficam as novidades da versão), capturas, Notas e avaliações,
+// Segurança dos dados e, no fim, "Você também pode gostar" com os
+// outros aplicativos do catálogo. Detalhes desliza por cima e volta
 // para a mesma rolagem.
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Animated, Dimensions, Image, Linking, Pressable, ScrollView, Share,
   StyleSheet, Text, View,
 } from 'react-native';
-import { STORE_BASE, loadStats } from './api';
+import { STORE_BASE, loadCatalog, loadStats } from './api';
 import {
   ActionButton, AppIcon, BackButton, CircleArrow, Expandable, PressScale,
   Stars, isReducedMotion,
 } from './components';
 import type { CloudUser } from './firebase';
 import { Gallery } from './Gallery';
-import { actionFor } from './installed';
+import { actionFor, refreshInstalled } from './installed';
 import { metaOf } from './meta';
 import { Reviews } from './Reviews';
-import { C } from './theme';
+import { useTheme, type Palette } from './theme';
 import type { ActionKind, AppStats, CatalogApp, InstalledInfo } from './types';
-import { fmtDate, fmtMB, parseReleaseNotes, releaseSummary } from './utils';
+import { fmtDate, fmtMB, parseReleaseNotes } from './utils';
 
 const { width: SCREEN_W } = Dimensions.get('window');
 const SHOT_W = 150;
@@ -58,6 +60,8 @@ function ShotThumb({
   total: number;
   onOpen: (i: number) => void;
 }) {
+  const { C } = useTheme();
+  const styles = useMemo(() => makeStyles(C, false), [C]);
   const touch = useRef<{ x: number; y: number; t: number } | null>(null);
   const scale = useState(() => new Animated.Value(1))[0];
   const press = (v: number) =>
@@ -97,7 +101,7 @@ function ShotThumb({
 
 export function DetailScreen({
   app, installed, user, onBack, onAction, onRequireLogin, onSearchChip,
-  registerBack,
+  registerBack, catalogApps, installedMap, onOpenApp,
 }: {
   app: CatalogApp;
   installed: InstalledInfo | undefined;
@@ -109,7 +113,15 @@ export function DetailScreen({
   onSearchChip?: (term: string) => void;
   /** Registra o voltar interno (Detalhes) para o voltar do Android. */
   registerBack?: (fn: (() => boolean) | null) => void;
+  /** Catálogo completo p/ recomendações (sem ele, busca sozinho). */
+  catalogApps?: CatalogApp[];
+  /** Instalados por id p/ recomendações (sem ele, detecta sozinho). */
+  installedMap?: Record<string, InstalledInfo>;
+  /** Recomendação tocada: abre a página daquele aplicativo. */
+  onOpenApp?: (app: CatalogApp) => void;
 }) {
+  const { C, isDark } = useTheme();
+  const styles = useMemo(() => makeStyles(C, isDark), [C, isDark]);
   const meta = metaOf(app.id);
   const [stats, setStats] = useState<AppStats | null>(null);
   const [statsError, setStatsError] = useState(false);
@@ -119,21 +131,57 @@ export function DetailScreen({
   // Estrelas do topo em rascunho: animam em cascata ao tocar e só viram
   // nota ao salvar no card; fechar/cancelar sem salvar reverte.
   const [draftStars, setDraftStars] = useState<number | null>(null);
-  const draftTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const lastGalleryOpen = useRef(0);
   const reviewsBackRef = useRef<(() => boolean) | null>(null);
+  const scrollRef = useRef<any>(null);
   const action = actionFor(app, installed);
   const mine = stats?.reviews.find((r) => r.mine) ?? null;
 
+  /* ---------- Recomendações: outros apps do catálogo ---------- */
+  const [localApps, setLocalApps] = useState<CatalogApp[] | null>(null);
+  const [localInstalled, setLocalInstalled] = useState<Record<string, InstalledInfo>>({});
+  useEffect(() => {
+    if (catalogApps) return;
+    let alive = true;
+    loadCatalog()
+      .then(({ catalog }) => { if (alive) setLocalApps(catalog.apps); })
+      .catch(() => {});
+    return () => { alive = false; };
+  }, [catalogApps]);
+  const allApps = catalogApps ?? localApps ?? [];
+  const others = useMemo(
+    () => allApps.filter((a) => a.id !== app.id),
+    [allApps, app.id],
+  );
+  useEffect(() => {
+    if (installedMap || others.length === 0) return;
+    let alive = true;
+    refreshInstalled(others)
+      .then((map) => { if (alive) setLocalInstalled(map); })
+      .catch(() => {});
+    return () => { alive = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [installedMap, others.map((a) => a.id).join(',')]);
+  const installedOf = (a: CatalogApp) => (installedMap ?? localInstalled)[a.id];
+  const availableOthers = others.filter((a) => !a.soon);
+  const soonOthers = others.filter((a) => a.soon);
+
   // Entrada da página: deslize leve + fade, sem troca brusca de cor.
+  // Ao trocar de aplicativo (recomendação), recomeça do topo limpo.
   const enter = useState(() => new Animated.Value(0))[0];
   useEffect(() => {
+    setDetailsOpen(false);
+    setGallery(null);
+    setDraftStars(null);
+    setFormRequest(null);
+    scrollRef.current?.scrollTo({ x: 0, y: 0, animated: false });
+    enter.setValue(isReducedMotion() ? 1 : 0);
     Animated.timing(enter, {
       toValue: 1,
       duration: isReducedMotion() ? 0 : 280,
       useNativeDriver: true,
     }).start();
-  }, [enter]);
+  }, [enter, app.id]);
 
   // Detalhes: deslize lateral por cima (a página continua montada atrás,
   // então a rolagem é a mesma ao voltar).
@@ -166,21 +214,13 @@ export function DetailScreen({
     return () => registerBack?.(null);
   }, [registerBack, closeDetails]);
 
-  useEffect(
-    () => () => {
-      if (draftTimer.current) clearTimeout(draftTimer.current);
-    },
-    [],
-  );
-
-  // Toque numa estrela: cascata visível primeiro, card abre em seguida.
+  // Toque numa estrela: a folha abre NA HORA já com a nota certa (a
+  // cascata acontece dentro da folha). Antes havia um atraso de
+  // 470ms esperando a cascata do topo — tocar de novo nesse intervalo
+  // ou rolar a página fazia parecer que não funcionou de primeira.
   const pickStars = useCallback((n: number) => {
     setDraftStars(n);
-    if (draftTimer.current) clearTimeout(draftTimer.current);
-    draftTimer.current = setTimeout(
-      () => setFormRequest({ stars: n, nonce: Date.now() }),
-      isReducedMotion() ? 0 : 470,
-    );
+    setFormRequest({ stars: n, nonce: Date.now() });
   }, []);
 
   // Abre a galeria uma vez por toque (onTouchEnd + onPress deduplicados).
@@ -218,7 +258,6 @@ export function DetailScreen({
     new Set([app.category, meta.chip, 'Grátis'].filter(Boolean) as string[]),
   );
   const noteBlocks = parseReleaseNotes(app.releaseNotes);
-  const summary = releaseSummary(app.releaseNotes);
   // Resumo visível fechado: as duas primeiras frases reais do texto.
   const safetyPreview = meta.safety.split('. ').slice(0, 2).join('. ') +
     (meta.safety.includes('. ') ? '.' : '');
@@ -234,6 +273,22 @@ export function DetailScreen({
     ['Preço', 'Grátis'],
   ];
 
+  /** Estado real de uma recomendação (nunca inventado). */
+  function recState(a: CatalogApp): { label: string; tone: 'on' | 'soon' | 'plain' } {
+    if (a.soon) return { label: 'EM BREVE', tone: 'soon' };
+    const info = installedOf(a);
+    const act = actionFor(a, info);
+    if (act === 'update') return { label: 'Atualização disponível', tone: 'on' };
+    if (info?.installed) {
+      return {
+        label: `Instalado${info.versionName ? ` · versão ${info.versionName}` : ''}`,
+        tone: 'on',
+      };
+    }
+    if (!a.available || !a.version) return { label: 'Indisponível no momento', tone: 'plain' };
+    return { label: `Versão ${a.version} · Grátis`, tone: 'plain' };
+  }
+
   return (
     <Animated.View
       style={[
@@ -246,7 +301,12 @@ export function DetailScreen({
         },
       ]}
     >
-      <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
+      <ScrollView
+        ref={scrollRef}
+        contentContainerStyle={styles.content}
+        showsVerticalScrollIndicator={false}
+        keyboardShouldPersistTaps="handled"
+      >
         {/* Só voltar no topo — sem seta de compartilhar aqui. */}
         <View style={styles.topRow}>
           <BackButton onPress={onBack} />
@@ -355,31 +415,24 @@ export function DetailScreen({
           </View>
         ) : null}
 
+        {/* Suporte enxuto: só desenvolvedor e e-mail de contato. */}
         <Expandable title="Suporte para apps">
           <Text style={styles.body}>
-            Desenvolvedor: Gabriel. Para falar sobre este aplicativo, use as
-            avaliações e os comentários desta página — é por lá que o
-            desenvolvedor responde.
+            Desenvolvedor: <Text style={styles.bodyStrong}>Gabriel Silva</Text>
           </Text>
-          <Text style={[styles.body, { marginTop: 10 }]}>
-            Versão atual: {app.version ?? 'ainda não publicada'}
-            {app.releasedAt ? ` · atualizado em ${fmtDate(app.releasedAt)}` : ''}.
-          </Text>
-          {app.repo ? (
-            <Pressable
-              onPress={() => void Linking.openURL(`https://github.com/${app.repo}`).catch(() => {})}
-              hitSlop={6}
-              style={{ marginTop: 10 }}
-            >
-              <Text style={styles.reviewLink}>Código e versões: github.com/{app.repo}</Text>
-            </Pressable>
-          ) : null}
           <Pressable
-            onPress={() => void Linking.openURL(`${STORE_BASE}/`).catch(() => {})}
+            onPress={() =>
+              void Linking.openURL('mailto:i3iell26@gmail.com').catch(() => {})
+            }
             hitSlop={6}
+            accessibilityRole="link"
+            accessibilityLabel="E-mail para contato: i3iell26@gmail.com"
             style={{ marginTop: 10 }}
           >
-            <Text style={styles.reviewLink}>Loja no site: {STORE_BASE.replace('https://', '')}</Text>
+            <Text style={styles.body}>
+              E-mail para contato:{' '}
+              <Text style={styles.reviewLink}>i3iell26@gmail.com</Text>
+            </Text>
           </Pressable>
         </Expandable>
 
@@ -414,6 +467,7 @@ export function DetailScreen({
             nestedScrollEnabled
             directionalLockEnabled
             disableIntervalMomentum
+            keyboardShouldPersistTaps="handled"
             style={styles.carousel}
             contentContainerStyle={styles.carouselContent}
             snapToOffsets={meta.screenshots.map((_, i) => i * (SHOT_W + SHOT_GAP))}
@@ -434,6 +488,7 @@ export function DetailScreen({
         {!app.soon ? (
           <View style={styles.section}>
             <Reviews
+              key={app.id}
               app={app}
               stats={stats}
               user={user}
@@ -450,43 +505,86 @@ export function DetailScreen({
           <Text style={styles.body}>{meta.safety}</Text>
         </Expandable>
 
-        <View style={styles.section}>
-          <PressScale
-            style={styles.sectionHead}
-            onPress={openDetails}
-            accessibilityLabel="Novidades — ver detalhes"
-          >
-            <Text style={styles.sectionTitle}>Novidades</Text>
-            <CircleArrow />
-          </PressScale>
-          {app.version ? (
-            <>
-              <Text style={styles.newsVersion}>
-                Versão {app.version}
-                {app.releasedAt ? ` · ${fmtDate(app.releasedAt)}` : ''}
-              </Text>
-              <Text style={styles.body} numberOfLines={3}>
-                {summary ?? 'Sem notas de lançamento registradas para esta versão.'}
-              </Text>
-            </>
-          ) : (
-            <Text style={styles.body}>
-              {app.soon
-                ? 'Quando o aplicativo sair, as novidades de cada versão aparecem aqui.'
-                : 'As novidades vêm da versão publicada no GitHub e aparecem assim que o catálogo atualizar.'}
+        {/* Recomendações: cresce sozinha com o catálogo, sem repetir
+            o aplicativo aberto; "Em breve" identificado e sem ABRIR. */}
+        {others.length > 0 ? (
+          <View style={[styles.section, { borderBottomWidth: 0 }]}>
+            <Text style={styles.sectionTitle}>Você também pode gostar</Text>
+            <Text style={styles.sectionSub}>
+              Outros aplicativos da loja. A lista cresce sozinha conforme
+              entram aplicativos novos.
             </Text>
-          )}
-        </View>
+
+            {availableOthers.map((a) => {
+              const st = recState(a);
+              const tagline = metaOf(a.id).tagline;
+              return (
+                <PressScale
+                  key={a.id}
+                  style={styles.recCard}
+                  onPress={() => onOpenApp?.(a)}
+                  disabled={!onOpenApp}
+                  accessibilityLabel={`${a.name} — ${st.label}`}
+                >
+                  <AppIcon app={a} size={64} />
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.recName} numberOfLines={1}>{a.name}</Text>
+                    <Text style={styles.recSub} numberOfLines={1}>
+                      {tagline || a.category}
+                    </Text>
+                    <View
+                      style={[
+                        styles.recBadge,
+                        st.tone === 'on' && styles.recBadgeOn,
+                      ]}
+                    >
+                      <Text
+                        style={[
+                          styles.recBadgeTxt,
+                          st.tone === 'on' && { color: C.dgreen },
+                        ]}
+                      >
+                        {st.label}
+                      </Text>
+                    </View>
+                  </View>
+                  {onOpenApp ? <CircleArrow /> : null}
+                </PressScale>
+              );
+            })}
+
+            {soonOthers.length > 0 ? (
+              <View style={styles.recGrid}>
+                {soonOthers.map((a) => (
+                  <View key={a.id} style={styles.recSoonCard}>
+                    <View style={styles.recSoonHead}>
+                      <AppIcon app={a} size={52} />
+                      <View style={styles.recSoonBadge}>
+                        <Text style={styles.recSoonBadgeTxt}>EM BREVE</Text>
+                      </View>
+                    </View>
+                    <Text style={styles.recName} numberOfLines={2}>{a.name}</Text>
+                    <Text style={styles.recSub} numberOfLines={1}>{a.category}</Text>
+                  </View>
+                ))}
+              </View>
+            ) : null}
+          </View>
+        ) : null}
       </ScrollView>
 
       <Gallery images={meta.screenshots} index={gallery} onClose={() => setGallery(null)} />
 
-      {/* Detalhes (claro), deslizando por cima da página */}
+      {/* Detalhes, deslizando por cima da página (novidades ficam aqui) */}
       {detailsOpen ? (
         <Animated.View
           style={[styles.detailsRoot, { transform: [{ translateX: detailsX }] }]}
         >
-          <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
+          <ScrollView
+            contentContainerStyle={styles.content}
+            showsVerticalScrollIndicator={false}
+            keyboardShouldPersistTaps="handled"
+          >
             <View style={styles.detailsHead}>
               <BackButton onPress={closeDetails} />
               <AppIcon app={app} size={44} />
@@ -543,8 +641,8 @@ export function DetailScreen({
   );
 }
 
-const styles = StyleSheet.create({
-  root: { flex: 1, backgroundColor: C.white },
+const makeStyles = (C: Palette, isDark: boolean) => StyleSheet.create({
+  root: { flex: 1, backgroundColor: C.cream },
   content: { paddingHorizontal: 20, paddingTop: 48, paddingBottom: 48 },
   topRow: { flexDirection: 'row', alignItems: 'center' },
   head: { flexDirection: 'row', gap: 18, marginTop: 16, alignItems: 'center' },
@@ -562,8 +660,8 @@ const styles = StyleSheet.create({
     backgroundColor: C.green, borderRadius: 6, width: 28, height: 28,
     alignItems: 'center', justifyContent: 'center',
   },
-  classTxt: { color: '#fff', fontWeight: '800', fontSize: 16 },
-  warn: { color: '#8a5a00', fontSize: 13.5, marginTop: 12, lineHeight: 18 },
+  classTxt: { color: C.onAccent, fontWeight: '800', fontSize: 16 },
+  warn: { color: isDark ? C.gold : '#8a5a00', fontSize: 13.5, marginTop: 12, lineHeight: 18 },
   buttonsRow: { flexDirection: 'row', gap: 12, marginTop: 20 },
   shareBtn: {
     height: 52, borderRadius: 26, borderWidth: 1.5, borderColor: C.lineL,
@@ -576,7 +674,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12,
   },
   sectionTitle: { fontSize: 21, fontWeight: '700', color: C.ink },
-  sectionSub: { color: C.mut, fontSize: 15, marginTop: 3 },
+  sectionSub: { color: C.mut, fontSize: 15, marginTop: 3, lineHeight: 21 },
   reviewLink: { color: C.green, fontWeight: '700', fontSize: 15.5 },
   tagline: { color: C.ink, fontSize: 16.5, lineHeight: 23, marginTop: 10 },
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 10, marginTop: 16 },
@@ -588,14 +686,41 @@ const styles = StyleSheet.create({
   carousel: { marginHorizontal: -20 },
   carouselContent: { gap: SHOT_GAP, paddingHorizontal: 20, paddingVertical: 18 },
   shot: {
-    width: SHOT_W, height: 300, borderRadius: 16, backgroundColor: C.cream,
+    width: SHOT_W, height: 300, borderRadius: 16, backgroundColor: C.white,
     borderWidth: 1, borderColor: C.lineL,
   },
-  body: { color: '#454a45', fontSize: 15.5, lineHeight: 22 },
-  newsVersion: { color: C.green, fontWeight: '700', fontSize: 15.5, marginTop: 10, marginBottom: 6 },
+  body: { color: C.ink, fontSize: 15.5, lineHeight: 22 },
+  bodyStrong: { color: C.ink, fontWeight: '700' },
+  recCard: {
+    flexDirection: 'row', alignItems: 'center', gap: 16, marginTop: 16,
+    backgroundColor: C.white, borderWidth: 1, borderColor: C.lineL,
+    borderRadius: 24, padding: 16,
+  },
+  recName: { color: C.ink, fontSize: 18, fontWeight: '700' },
+  recSub: { color: C.mut, fontSize: 14.5, marginTop: 2 },
+  recBadge: {
+    alignSelf: 'flex-start', backgroundColor: C.softCircle, borderRadius: 12,
+    paddingHorizontal: 10, paddingVertical: 3, marginTop: 8,
+  },
+  recBadgeOn: { backgroundColor: C.greenSoft },
+  recBadgeTxt: { color: C.mut, fontSize: 12.5, fontWeight: '700' },
+  recGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 12, marginTop: 16 },
+  recSoonCard: {
+    flexGrow: 1, flexBasis: '45%', backgroundColor: C.white, borderWidth: 1,
+    borderColor: C.lineL, borderRadius: 24, padding: 16, gap: 6,
+  },
+  recSoonHead: {
+    flexDirection: 'row', alignItems: 'flex-start',
+    justifyContent: 'space-between', gap: 8, marginBottom: 6,
+  },
+  recSoonBadge: {
+    backgroundColor: C.softCircle, borderRadius: 12,
+    paddingHorizontal: 10, paddingVertical: 4,
+  },
+  recSoonBadgeTxt: { color: C.mut, fontSize: 11, fontWeight: '800', letterSpacing: 0.4 },
   detailsRoot: {
     position: 'absolute', top: 0, left: 0, right: 0, bottom: 0,
-    backgroundColor: C.white, elevation: 8,
+    backgroundColor: C.cream, elevation: 8,
   },
   detailsHead: { flexDirection: 'row', alignItems: 'center', gap: 14 },
   detailsName: { color: C.ink, fontSize: 19, fontWeight: '700' },

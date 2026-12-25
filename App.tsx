@@ -1,18 +1,21 @@
 // i3-Store — loja oficial dos aplicativos do Gabriel.
-// Home clara compacta e página do aplicativo clara (prévia v2 aprovada),
-// download dentro da loja com progresso real e instalação confirmada pelo
-// Android. Versões vêm do /api/catalog (releases do GitHub), nunca fixas.
+// Home compacta, página do aplicativo, download dentro da loja com
+// progresso real e instalação confirmada pelo Android. Versões vêm do
+// /api/catalog (releases do GitHub), nunca fixas. Claro/escuro, temas
+// festivos/de estação, plano de fundo e animações de tela: src/theme.ts,
+// src/Settings.tsx e src/SeasonalFX.tsx.
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Notifications from 'expo-notifications';
 import { StatusBar } from 'expo-status-bar';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  ActivityIndicator, Alert, Animated, AppState, BackHandler, Easing, Pressable,
-  RefreshControl, ScrollView, StyleSheet, Text, TextInput, View,
+  ActivityIndicator, Alert, Animated, AppState, BackHandler, Easing,
+  Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View,
 } from 'react-native';
 import { loadCatalog } from './src/api';
 import {
-  ActionButton, AnimatedCollapse, AppIcon, Avatar, CircleArrow, Logo,
-  PressScale, Sheet,
+  ActionButton, AnimatedCollapse, AppIcon, Avatar, CircleArrow,
+  isReducedMotion, Logo, PressScale, Sheet,
 } from './src/components';
 import { DetailScreen } from './src/DetailScreen';
 import {
@@ -26,8 +29,12 @@ import {
 import { actionFor, nativeAvailable, openInstalledApp, refreshInstalled } from './src/installed';
 import { metaOf } from './src/meta';
 import { notifyUpdates } from './src/notifications';
-import { isReducedMotion } from './src/components';
-import { C } from './src/theme';
+import { SeasonalFX } from './src/SeasonalFX';
+import {
+  AppBackground, GearButton, PersonalizationScreen, SettingsScreen,
+  SunMoonToggle,
+} from './src/Settings';
+import { ThemeProvider, useTheme, type Palette } from './src/theme';
 import { fmtMB, parseReleaseNotes } from './src/utils';
 import {
   BUNDLED_NOTES, CURRENT_VERSION, markWhatsNewSeen, shouldShowWhatsNew,
@@ -35,14 +42,163 @@ import {
 import type { Catalog, CatalogApp, InstalledInfo } from './src/types';
 import { cmpVersion, fmtDate, norm } from './src/utils';
 
-type Tab = 'home' | 'search' | 'account';
+type Tab = 'home' | 'account';
+type SettingsPage = 'settings' | 'personalization' | null;
+
+const NOTIF_CARD_KEY = 'i3store:notif-card:v1';
 
 export default function App() {
+  return (
+    <ThemeProvider>
+      <StoreApp />
+    </ThemeProvider>
+  );
+}
+
+/** Entrada suave de cards (fade + subida leve), fora do componente para
+ *  não remontar a cada render (ex.: progresso do download). */
+function FadeSlide({ children }: { children: React.ReactNode }) {
+  const [anim] = useState(() => new Animated.Value(0));
+  useEffect(() => {
+    Animated.timing(anim, {
+      toValue: 1,
+      duration: isReducedMotion() ? 0 : 380,
+      easing: Easing.out(Easing.cubic),
+      useNativeDriver: true,
+    }).start();
+  }, [anim]);
+  return (
+    <Animated.View
+      style={{
+        opacity: anim,
+        transform: [{
+          translateY: anim.interpolate({
+            inputRange: [0, 1], outputRange: [14, 0],
+          }),
+        }],
+      }}
+    >
+      {children}
+    </Animated.View>
+  );
+}
+
+/** Lupa desenhada com Views. */
+function SearchIcon({ color }: { color: string }) {
+  return (
+    <View style={{ width: 22, height: 22 }}>
+      <View style={{
+        position: 'absolute', width: 15, height: 15, borderRadius: 8,
+        borderWidth: 2.4, borderColor: color, top: 1, left: 1,
+      }} />
+      <View style={{
+        position: 'absolute', width: 8, height: 2.6, borderRadius: 2,
+        backgroundColor: color, bottom: 2.5, right: 0.5,
+        transform: [{ rotate: '45deg' }],
+      }} />
+    </View>
+  );
+}
+
+/** X desenhado com Views (limpar a busca). */
+function ClearIcon({ color }: { color: string }) {
+  return (
+    <View style={{ width: 18, height: 18, alignItems: 'center', justifyContent: 'center' }}>
+      {[45, -45].map((deg) => (
+        <View
+          key={deg}
+          style={{
+            position: 'absolute', width: 14, height: 2.4, borderRadius: 2,
+            backgroundColor: color, transform: [{ rotate: `${deg}deg` }],
+          }}
+        />
+      ))}
+    </View>
+  );
+}
+
+/** Casa desenhada: contorno quando inativa, preenchida quando ativa. */
+function HomeIcon({ color, filled }: { color: string; filled: boolean }) {
+  return (
+    <View style={{ width: 26, height: 24, alignItems: 'center' }}>
+      {/* telhado */}
+      <View style={{
+        position: 'absolute', width: 15, height: 3.4, borderRadius: 2,
+        backgroundColor: color, top: 3, left: 0.5,
+        transform: [{ rotate: '-42deg' }],
+      }} />
+      <View style={{
+        position: 'absolute', width: 15, height: 3.4, borderRadius: 2,
+        backgroundColor: color, top: 3, right: 0.5,
+        transform: [{ rotate: '42deg' }],
+      }} />
+      {/* corpo */}
+      <View style={{
+        position: 'absolute', bottom: 0, width: 17, height: 13,
+        borderTopLeftRadius: 2, borderTopRightRadius: 2,
+        ...(filled
+          ? { backgroundColor: color }
+          : {
+              borderLeftWidth: 2.6, borderRightWidth: 2.6,
+              borderBottomWidth: 2.6, borderColor: color,
+            }),
+      }} />
+    </View>
+  );
+}
+
+/** Pessoa desenhada: cabeça + ombros, contorno ou preenchida. */
+function PersonIcon({ color, filled }: { color: string; filled: boolean }) {
+  return (
+    <View style={{ width: 26, height: 24, alignItems: 'center' }}>
+      <View style={{
+        width: 10, height: 10, borderRadius: 5,
+        ...(filled
+          ? { backgroundColor: color }
+          : { borderWidth: 2.6, borderColor: color }),
+      }} />
+      <View style={{
+        position: 'absolute', bottom: 0, width: 20, height: 11,
+        borderTopLeftRadius: 10, borderTopRightRadius: 10,
+        ...(filled
+          ? { backgroundColor: color }
+          : {
+              borderLeftWidth: 2.6, borderRightWidth: 2.6,
+              borderTopWidth: 2.6, borderColor: color,
+            }),
+      }} />
+    </View>
+  );
+}
+
+/** Sino desenhado para o card de primeiro acesso. */
+function BellIcon({ color, dotColor }: { color: string; dotColor: string }) {
+  return (
+    <View style={{ width: 34, height: 38, alignItems: 'center' }}>
+      <View style={{
+        width: 26, height: 26, backgroundColor: color,
+        borderTopLeftRadius: 13, borderTopRightRadius: 13,
+        borderBottomLeftRadius: 4, borderBottomRightRadius: 4,
+      }} />
+      <View style={{
+        width: 30, height: 4, borderRadius: 2, backgroundColor: color,
+        marginTop: 1,
+      }} />
+      <View style={{
+        width: 9, height: 9, borderRadius: 5, backgroundColor: dotColor,
+        marginTop: 3,
+      }} />
+    </View>
+  );
+}
+
+function StoreApp() {
+  const { C, mode } = useTheme();
+  const styles = useMemo(() => makeStyles(C), [C]);
   const [tab, setTab] = useState<Tab>('home');
+  const [settingsPage, setSettingsPage] = useState<SettingsPage>(null);
   const [catalog, setCatalog] = useState<Catalog | null>(null);
-  const [offline, setOffline] = useState(false);
   const [loading, setLoading] = useState(true);
-  const [refreshing, setRefreshing] = useState(false);
   const [installed, setInstalled] = useState<Record<string, InstalledInfo>>({});
   const [user, setUser] = useState<CloudUser | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -54,25 +210,40 @@ export default function App() {
   const [accountAppsOpen, setAccountAppsOpen] = useState(false);
   const [whatsNewOpen, setWhatsNewOpen] = useState(false);
   const [pendingHome, setPendingHome] = useState(false);
+  const [notifCard, setNotifCard] = useState(false);
   const downloads = useDownloads();
   // Voltar interno da página do aplicativo (Detalhes) tem prioridade.
   const detailBackRef = useRef<(() => boolean) | null>(null);
-  const catalogRef = useRef<Catalog | null>(null);
-  catalogRef.current = catalog;
+  const refreshingRef = useRef(false);
+  const lastCatalogKey = useRef('');
+  const lastInstalledKey = useRef('');
 
   const apps = catalog?.apps ?? [];
   const selected = apps.find((a) => a.id === selectedId) ?? null;
 
-  const refreshAll = useCallback(async (showSpinner = false) => {
-    if (showSpinner) setRefreshing(true);
-    const { catalog: cat, offline: off } = await loadCatalog();
-    setCatalog(cat);
-    setOffline(off);
-    const inst = await refreshInstalled(cat.apps);
-    setInstalled(inst);
-    setLoading(false);
-    setRefreshing(false);
-    void notifyUpdates(cat.apps, inst);
+  // Atualização silenciosa: sem spinner nem salto — só troca os dados
+  // quando algo mudou de verdade.
+  const refreshAll = useCallback(async (notify = true) => {
+    if (refreshingRef.current) return;
+    refreshingRef.current = true;
+    try {
+      const { catalog: cat } = await loadCatalog();
+      const key = JSON.stringify(cat.apps);
+      if (key !== lastCatalogKey.current) {
+        lastCatalogKey.current = key;
+        setCatalog(cat);
+      }
+      const inst = await refreshInstalled(cat.apps);
+      const instKey = JSON.stringify(inst);
+      if (instKey !== lastInstalledKey.current) {
+        lastInstalledKey.current = instKey;
+        setInstalled(inst);
+      }
+      setLoading(false);
+      if (notify) void notifyUpdates(cat.apps, inst);
+    } finally {
+      refreshingRef.current = false;
+    }
   }, []);
 
   useEffect(() => {
@@ -83,13 +254,51 @@ export default function App() {
     return unsub;
   }, [refreshAll]);
 
-  // Ao voltar ao app: relê catálogo/instalados (ex.: depois de instalar).
+  // Ao voltar ao app e a cada 60s em primeiro plano: relê catálogo e
+  // instalados em silêncio (ex.: depois de instalar, versão nova sai).
   useEffect(() => {
     const sub = AppState.addEventListener('change', (s) => {
       if (s === 'active') void refreshAll();
     });
-    return () => sub.remove();
+    const timer = setInterval(() => {
+      if (AppState.currentState === 'active') void refreshAll(false);
+    }, 60000);
+    return () => { sub.remove(); clearInterval(timer); };
   }, [refreshAll]);
+
+  // Primeiro acesso: card de avisos de versão nova + permissão, uma vez.
+  useEffect(() => {
+    let alive = true;
+    (async () => {
+      try {
+        const seen = await AsyncStorage.getItem(NOTIF_CARD_KEY);
+        if (seen) return;
+        const perm = await Notifications.getPermissionsAsync();
+        if (perm.status === 'granted') {
+          await AsyncStorage.setItem(NOTIF_CARD_KEY, '1').catch(() => {});
+          return;
+        }
+        // Pequena espera para a tela inicial assentar antes do card.
+        setTimeout(() => { if (alive) setNotifCard(true); }, 650);
+      } catch {}
+    })();
+    return () => { alive = false; };
+  }, []);
+
+  const answerNotifCard = useCallback(async (allow: boolean) => {
+    setNotifCard(false);
+    await AsyncStorage.setItem(NOTIF_CARD_KEY, '1').catch(() => {});
+    if (!allow) return;
+    try {
+      if (Platform.OS === 'android') {
+        await Notifications.setNotificationChannelAsync('atualizacoes', {
+          name: 'Atualizações de aplicativos',
+          importance: Notifications.AndroidImportance.DEFAULT,
+        });
+      }
+      await Notifications.requestPermissionsAsync();
+    } catch {}
+  }, []);
 
   // Toque na notificação de versão nova abre a página do aplicativo.
   useEffect(() => {
@@ -107,18 +316,24 @@ export default function App() {
   }, []);
 
   // Voltar do Android fecha só a camada de cima (folhas/galeria são Modals
-  // com onRequestClose próprio; aqui tratamos página do app e abas).
+  // com onRequestClose próprio). Personalização volta para Configurações,
+  // Configurações volta para a Conta.
   useEffect(() => {
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
       if (downloadApp) { setDownloadApp(null); return true; }
       if (loginOpen) { setLoginOpen(false); return true; }
+      if (settingsPage === 'personalization') {
+        setSettingsPage('settings');
+        return true;
+      }
+      if (settingsPage === 'settings') { setSettingsPage(null); return true; }
       if (detailBackRef.current?.()) return true;
       if (selectedId) { setSelectedId(null); return true; }
       if (tab !== 'home') { setTab('home'); return true; }
       return false;
     });
     return () => sub.remove();
-  }, [downloadApp, loginOpen, selectedId, tab]);
+  }, [downloadApp, loginOpen, settingsPage, selectedId, tab]);
 
   // Instalou (pela home ou pela página): o card/estado de download some.
   useEffect(() => {
@@ -168,7 +383,7 @@ export default function App() {
           Alert.alert(
             app.name,
             nativeAvailable
-              ? 'Não consegui abrir o aplicativo. Ele pode ter sido desinstalado — puxe a tela para atualizar.'
+              ? 'Não consegui abrir o aplicativo. Ele pode ter sido desinstalado — volte à tela inicial para a loja conferir de novo.'
               : 'A detecção de aplicativos instalados só funciona na versão instalada da i3-Store.',
           );
           void refreshAll();
@@ -195,6 +410,7 @@ export default function App() {
   const featured = apps.find((a) => a.featured && !a.soon) ?? apps.find((a) => !a.soon);
   const soon = apps.filter((a) => a.soon);
   const mine = apps.filter((a) => !a.soon);
+  const searching = query.trim().length > 0;
   const results = useMemo(() => {
     const q = norm(query);
     if (!q) return apps;
@@ -210,41 +426,8 @@ export default function App() {
     });
   }, [apps, query]);
 
-  const staleNote =
-    offline || catalog?.source === 'stale' || catalog?.source === 'fallback'
-      ? 'Catálogo desatualizado ou sem internet: mostrando a última versão conhecida. Puxe para atualizar.'
-      : catalog?.source === 'cache'
-        ? `Catálogo de ${fmtDate(catalog.generatedAt)} (cache do servidor).`
-        : null;
-
-
-
   /* ----- Card de nova versão na tela inicial (estilo Minha Escala) ----- */
   const updates = apps.filter((a) => actionFor(a, installed[a.id]) === 'update');
-
-  function FadeSlide({ children }: { children: React.ReactNode }) {
-    const anim = useState(() => new Animated.Value(0))[0];
-    useEffect(() => {
-      Animated.timing(anim, {
-        toValue: 1,
-        duration: isReducedMotion() ? 0 : 380,
-        easing: Easing.out(Easing.cubic),
-        useNativeDriver: true,
-      }).start();
-    }, [anim]);
-    return (
-      <Animated.View
-        style={{
-          opacity: anim,
-          transform: [{
-            translateY: anim.interpolate({ inputRange: [0, 1], outputRange: [14, 0] }),
-          }],
-        }}
-      >
-        {children}
-      </Animated.View>
-    );
-  }
 
   function updateCard(app: CatalogApp) {
     const info = installed[app.id];
@@ -325,7 +508,7 @@ export default function App() {
                 disabled={stage === 'installing'}
               >
                 {stage === 'installing' ? (
-                  <ActivityIndicator color="#fff" />
+                  <ActivityIndicator color={C.onAccent} />
                 ) : (
                   <Text style={styles.btnMainTxt}>Instalar</Text>
                 )}
@@ -419,7 +602,7 @@ export default function App() {
             onPress={() => void doLogin()}
           >
             {loginBusy ? (
-              <ActivityIndicator color="#fff" />
+              <ActivityIndicator color={C.onAccent} />
             ) : (
               <Text style={styles.googleBtnTxt}>Continuar com Google</Text>
             )}
@@ -464,15 +647,33 @@ export default function App() {
 
   const installedMine = mine.filter((a) => installed[a.id]?.installed);
 
+  /* ----- barra inferior: só Início e Conta, pill animada ----- */
+  const [navWidth, setNavWidth] = useState(0);
+  const [pillX] = useState(() => new Animated.Value(0));
+  useEffect(() => {
+    Animated.timing(pillX, {
+      toValue: tab === 'home' ? 0 : 1,
+      duration: isReducedMotion() ? 0 : 320,
+      easing: Easing.out(Easing.cubic),
+      useNativeDriver: true,
+    }).start();
+  }, [tab, pillX]);
+  const pillLeft = pillX.interpolate({
+    inputRange: [0, 1],
+    outputRange: [
+      navWidth / 4 - 34,
+      (navWidth * 3) / 4 - 34,
+    ],
+  });
+
   return (
     <View style={styles.root}>
-      <StatusBar style="dark" />
+      <StatusBar style={mode === 'dark' ? 'light' : 'dark'} />
+      <AppBackground />
       <ScrollView
         contentContainerStyle={styles.content}
         showsVerticalScrollIndicator={false}
-        refreshControl={
-          <RefreshControl refreshing={refreshing} onRefresh={() => void refreshAll(true)} tintColor={C.green} />
-        }
+        keyboardShouldPersistTaps="handled"
       >
         {tab === 'home' && (
           <>
@@ -488,106 +689,95 @@ export default function App() {
               </Pressable>
             </View>
 
-            <Pressable style={styles.searchBar} onPress={() => setTab('search')}>
-              <Text style={styles.searchIcon}>⌕</Text>
-              <Text style={styles.searchHint}>Buscar aplicativos</Text>
-            </Pressable>
-
-            {staleNote ? <Text style={styles.stale}>{staleNote}</Text> : null}
-            {loading ? <ActivityIndicator color={C.green} style={{ marginTop: 30 }} /> : null}
-
-            {whatsNewOpen ? whatsNewCard() : null}
-            {updates.map((a) => updateCard(a))}
-
-            {featured ? (
-              <View style={styles.featured}>
-                <View style={styles.featuredTag}>
-                  <View style={styles.goldDot} />
-                  <Text style={styles.featuredTagTxt}>DESTAQUE</Text>
-                </View>
-                <Pressable style={styles.featuredHead} onPress={() => setSelectedId(featured.id)}>
-                  <AppIcon app={featured} size={84} />
-                  <View style={{ flex: 1 }}>
-                    <Text style={styles.featuredName}>{featured.name}</Text>
-                    <Text style={styles.rowSub}>{metaOf(featured.id).tagline}</Text>
-                  </View>
-                </Pressable>
-                <View style={styles.featuredFoot}>
-                  <View style={styles.installedPill}>
-                    <Text style={styles.installedPillTxt}>
-                      {installed[featured.id]?.installed
-                        ? actionFor(featured, installed[featured.id]) === 'update'
-                          ? 'Atualização disponível'
-                          : 'Instalado'
-                        : 'Grátis'}
-                    </Text>
-                  </View>
-                  <ActionButton
-                    action={actionFor(featured, installed[featured.id])}
-                    onPress={() => void onAction(featured)}
-                  />
-                </View>
-              </View>
-            ) : null}
-
-            {soon.length > 0 && (
-              <>
-                <Text style={styles.soonTitle}>Em breve</Text>
-                <View style={styles.soonRow}>
-                  {soon.map((a) => (
-                    <View key={a.id} style={styles.soonCard}>
-                      <View style={styles.soonHead}>
-                        <AppIcon app={a} size={44} />
-                        <View style={styles.soonBadge}>
-                          <Text style={styles.soonBadgeTxt}>EM BREVE</Text>
-                        </View>
-                      </View>
-                      <Text style={styles.soonName}>{a.name}</Text>
-                      <Text style={styles.soonCat}>{a.category}</Text>
-                    </View>
-                  ))}
-                </View>
-              </>
-            )}
-
-            {updates.length === 0 ? (
-            <View style={styles.noticeCard}>
-              <Text style={styles.noticeTitle}>Avisos de versão nova</Text>
-              <Text style={styles.noticeTxt}>
-                Quando um aplicativo instalado tiver versão nova, a i3-Store avisa por notificação
-                e mostra o card de atualização aqui na tela inicial.
-              </Text>
-            </View>
-            ) : null}
-          </>
-        )}
-
-        {tab === 'search' && (
-          <>
-            <Text style={styles.pageTitle}>Buscar</Text>
+            {/* Busca no topo da Home, filtrando aqui mesmo. */}
             <View style={styles.searchBar}>
-              <Text style={styles.searchIcon}>⌕</Text>
+              <SearchIcon color={C.mut} />
               <TextInput
                 value={query}
                 onChangeText={setQuery}
                 placeholder="Buscar aplicativos"
                 placeholderTextColor={C.mut}
                 style={styles.searchInput}
-                autoFocus
                 returnKeyType="search"
+                accessibilityLabel="Buscar aplicativos"
               />
               {query ? (
-                <Pressable onPress={() => setQuery('')} hitSlop={10}>
-                  <Text style={{ color: C.mut, fontSize: 18 }}>✕</Text>
+                <Pressable
+                  onPress={() => setQuery('')}
+                  hitSlop={10}
+                  accessibilityLabel="Limpar busca"
+                >
+                  <ClearIcon color={C.mut} />
                 </Pressable>
               ) : null}
             </View>
-            {results.length === 0 ? (
-              <Text style={styles.emptyTxt}>
-                Nenhum aplicativo encontrado para “{query}”. Tente pelo nome ou categoria.
-              </Text>
+
+            {loading ? (
+              <ActivityIndicator color={C.green} style={{ marginTop: 30 }} />
+            ) : searching ? (
+              results.length === 0 ? (
+                <Text style={styles.emptyTxt}>
+                  Nenhum aplicativo encontrado para “{query}”. Tente pelo nome ou categoria.
+                </Text>
+              ) : (
+                <View style={{ marginTop: 10 }}>{results.map((a) => appRow(a))}</View>
+              )
             ) : (
-              results.map((a) => appRow(a))
+              <>
+                {whatsNewOpen ? whatsNewCard() : null}
+                {updates.map((a) => updateCard(a))}
+
+                {featured ? (
+                  <View style={styles.featured}>
+                    <View style={styles.featuredTag}>
+                      <View style={styles.goldDot} />
+                      <Text style={styles.featuredTagTxt}>DESTAQUE</Text>
+                    </View>
+                    <Pressable style={styles.featuredHead} onPress={() => setSelectedId(featured.id)}>
+                      <AppIcon app={featured} size={84} />
+                      <View style={{ flex: 1 }}>
+                        <Text style={styles.featuredName}>{featured.name}</Text>
+                        <Text style={styles.rowSub}>{metaOf(featured.id).tagline}</Text>
+                      </View>
+                    </Pressable>
+                    <View style={styles.featuredFoot}>
+                      <View style={styles.installedPill}>
+                        <Text style={styles.installedPillTxt}>
+                          {installed[featured.id]?.installed
+                            ? actionFor(featured, installed[featured.id]) === 'update'
+                              ? 'Atualização disponível'
+                              : 'Instalado'
+                            : 'Grátis'}
+                        </Text>
+                      </View>
+                      <ActionButton
+                        action={actionFor(featured, installed[featured.id])}
+                        onPress={() => void onAction(featured)}
+                      />
+                    </View>
+                  </View>
+                ) : null}
+
+                {soon.length > 0 && (
+                  <>
+                    <Text style={styles.soonTitle}>Em breve</Text>
+                    <View style={styles.soonRow}>
+                      {soon.map((a) => (
+                        <View key={a.id} style={styles.soonCard}>
+                          <View style={styles.soonHead}>
+                            <AppIcon app={a} size={44} />
+                            <View style={styles.soonBadge}>
+                              <Text style={styles.soonBadgeTxt}>EM BREVE</Text>
+                            </View>
+                          </View>
+                          <Text style={styles.soonName}>{a.name}</Text>
+                          <Text style={styles.soonCat}>{a.category}</Text>
+                        </View>
+                      ))}
+                    </View>
+                  </>
+                )}
+              </>
             )}
           </>
         )}
@@ -599,16 +789,29 @@ export default function App() {
               <View style={[styles.card, { marginTop: 12 }]}>
                 <Avatar name={user.displayName || 'G'} photo={user.photoURL || undefined} size={64} />
                 <View style={{ flex: 1 }}>
-                  <Text style={styles.rowName}>{user.displayName || 'Sua conta'}</Text>
+                  <Text style={styles.rowName} numberOfLines={1}>
+                    {user.displayName || 'Sua conta'}
+                  </Text>
                   <Text style={styles.rowSub}>Conta Google conectada</Text>
                   <View style={[styles.installedPill, { alignSelf: 'flex-start', marginTop: 8 }]}>
                     <Text style={styles.installedPillTxt}>Login ativo</Text>
                   </View>
                 </View>
+                {/* Sol/lua e engrenagem pequenos, na mesma linha do card. */}
+                <View style={styles.accountTools}>
+                  <SunMoonToggle />
+                  <GearButton onPress={() => setSettingsPage('settings')} />
+                </View>
               </View>
             ) : (
               <View style={[styles.card, { flexDirection: 'column', alignItems: 'stretch', gap: 12, marginTop: 12 }]}>
-                <Text style={styles.rowName}>Você ainda não entrou</Text>
+                <View style={styles.accountHeadRow}>
+                  <Text style={[styles.rowName, { flex: 1 }]}>Você ainda não entrou</Text>
+                  <View style={styles.accountTools}>
+                    <SunMoonToggle />
+                    <GearButton onPress={() => setSettingsPage('settings')} />
+                  </View>
+                </View>
                 <Text style={styles.rowSub}>
                   Entre com Google para baixar aplicativos e avaliar. É a mesma conta da loja no site.
                 </Text>
@@ -691,29 +894,6 @@ export default function App() {
               </AnimatedCollapse>
             </View>
 
-            <PressScale
-              style={styles.aboutCard}
-              onPress={() => {
-                const store = apps.find((a) => a.id === 'i3-store');
-                if (store) setSelectedId(store.id);
-              }}
-            >
-              <View style={{ flex: 1 }}>
-                <Text style={styles.rowName}>i3-Store</Text>
-                <Text style={styles.rowSub}>
-                  {installed['i3-store']?.installed
-                    ? `Versão instalada ${installed['i3-store'].versionName ?? '—'}`
-                    : 'Loja oficial dos aplicativos do Gabriel'}
-                  {apps.find((a) => a.id === 'i3-store')?.version &&
-                  apps.find((a) => a.id === 'i3-store')!.version !==
-                    installed['i3-store']?.versionName
-                    ? ` · última publicada ${apps.find((a) => a.id === 'i3-store')!.version}`
-                    : ''}
-                </Text>
-              </View>
-              <CircleArrow size={34} />
-            </PressScale>
-
             {user ? (
               <PressScale style={styles.aboutCard} onPress={confirmSignOut}>
                 <View style={{ flex: 1 }}>
@@ -727,29 +907,43 @@ export default function App() {
         )}
       </ScrollView>
 
-      <View style={styles.bottomNav}>
+      <View
+        style={styles.bottomNav}
+        onLayout={(e) => setNavWidth(e.nativeEvent.layout.width)}
+      >
+        {navWidth > 0 ? (
+          <Animated.View
+            style={[styles.navPill, { transform: [{ translateX: pillLeft }] }]}
+          />
+        ) : null}
         {(
           [
-            ['home', '⌂', 'Início'],
-            ['search', '⌕', 'Buscar'],
-            ['account', '◉', 'Conta'],
-          ] as [Tab, string, string][]
-        ).map(([key, icon, label]) => (
-          <Pressable
-            key={key}
-            style={styles.navItem}
-            onPress={() => setTab(key)}
-            accessibilityRole="tab"
-            accessibilityState={{ selected: tab === key }}
-          >
-            <View style={[styles.navPill, tab === key && styles.navPillOn]}>
-              <Text style={[styles.navIcon, tab === key && { color: C.green }]}>{icon}</Text>
-            </View>
-            <Text style={[styles.navLabel, tab === key && { color: C.green, fontWeight: '700' }]}>
-              {label}
-            </Text>
-          </Pressable>
-        ))}
+            ['home', 'Início'],
+            ['account', 'Conta'],
+          ] as [Tab, string][]
+        ).map(([key, label]) => {
+          const active = tab === key;
+          const color = active ? C.green : C.mut;
+          return (
+            <Pressable
+              key={key}
+              style={styles.navItem}
+              onPress={() => setTab(key)}
+              accessibilityRole="tab"
+              accessibilityState={{ selected: active }}
+              accessibilityLabel={label}
+            >
+              <View style={styles.navIconWrap}>
+                {key === 'home'
+                  ? <HomeIcon color={color} filled={active} />
+                  : <PersonIcon color={color} filled={active} />}
+              </View>
+              <Text style={[styles.navLabel, active && styles.navLabelOn]}>
+                {label}
+              </Text>
+            </Pressable>
+          );
+        })}
       </View>
 
       {selected ? (
@@ -763,11 +957,68 @@ export default function App() {
             onRequireLogin={() => requireLogin()}
             onSearchChip={(term) => {
               setQuery(term);
-              setTab('search');
+              setTab('home');
               setSelectedId(null);
             }}
             registerBack={(fn) => { detailBackRef.current = fn; }}
+            catalogApps={apps}
+            installedMap={installed}
+            onOpenApp={(a) => setSelectedId(a.id)}
           />
+        </View>
+      ) : null}
+
+      {settingsPage ? (
+        <View style={styles.settingsOverlay}>
+          <AppBackground />
+          {settingsPage === 'settings' ? (
+            <SettingsScreen
+              onBack={() => setSettingsPage(null)}
+              onOpenPersonalization={() => setSettingsPage('personalization')}
+            />
+          ) : (
+            <PersonalizationScreen
+              onBack={() => setSettingsPage('settings')}
+            />
+          )}
+        </View>
+      ) : null}
+
+      {/* Animação do tema sobre o conteúdo, sem bloquear o toque. */}
+      <SeasonalFX />
+
+      {/* Primeiro acesso: avisos de versão nova + permissão, uma vez só. */}
+      {notifCard ? (
+        <View style={styles.notifBackdrop}>
+          <FadeSlide>
+            <View style={styles.notifCard}>
+              <View style={styles.notifBellWrap}>
+                <BellIcon color={C.green} dotColor={C.gold} />
+              </View>
+              <Text style={styles.notifTitle}>Avisos de versão nova</Text>
+              <Text style={styles.notifTxt}>
+                Quando um aplicativo instalado tiver versão nova, a i3-Store
+                avisa por notificação e mostra o card de atualização aqui na
+                tela inicial.
+              </Text>
+              <Text style={styles.notifOnce}>
+                Isso aparece só neste primeiro acesso.
+              </Text>
+              <PressScale
+                style={[styles.btnMain, { marginTop: 18 }]}
+                onPress={() => void answerNotifCard(true)}
+              >
+                <Text style={styles.btnMainTxt}>Pode avisar</Text>
+              </PressScale>
+              <Pressable
+                onPress={() => void answerNotifCard(false)}
+                style={{ marginTop: 14 }}
+                accessibilityLabel="Agora não"
+              >
+                <Text style={styles.cancelTxt}>Agora não</Text>
+              </Pressable>
+            </View>
+          </FadeSlide>
         </View>
       ) : null}
 
@@ -776,152 +1027,180 @@ export default function App() {
   );
 }
 
-const styles = StyleSheet.create({
-  root: { flex: 1, backgroundColor: C.cream },
-  content: { paddingHorizontal: 18, paddingTop: 52, paddingBottom: 28 },
-  header: { flexDirection: 'row', alignItems: 'center', gap: 14 },
-  storeName: { fontSize: 30, fontWeight: '800', color: C.ink },
-  storeSub: { fontSize: 14, color: C.mut },
-  searchBar: {
-    flexDirection: 'row', alignItems: 'center', gap: 10, backgroundColor: C.white,
-    borderWidth: 1, borderColor: C.lineL, borderRadius: 28, height: 56,
-    paddingHorizontal: 18, marginTop: 18, marginBottom: 6,
-  },
-  searchIcon: { fontSize: 24, color: C.mut },
-  searchHint: { fontSize: 16.5, color: C.mut },
-  searchInput: { flex: 1, fontSize: 16.5, color: C.ink },
-  stale: {
-    backgroundColor: C.lgold, color: '#6e4e00', borderRadius: 14, padding: 12,
-    fontSize: 13.5, marginTop: 12, lineHeight: 18,
-  },
-  featured: {
-    backgroundColor: C.white, borderWidth: 1, borderColor: C.lineL, borderRadius: 24,
-    padding: 18, marginTop: 16,
-  },
-  featuredTag: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  goldDot: { width: 12, height: 12, borderRadius: 6, backgroundColor: C.gold },
-  featuredTagTxt: { color: C.gold, fontWeight: '800', letterSpacing: 1.2, fontSize: 13 },
-  featuredHead: { flexDirection: 'row', gap: 16, marginTop: 14, alignItems: 'center' },
-  featuredName: { fontSize: 26, fontWeight: '800', color: C.ink },
-  featuredFoot: {
-    flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginTop: 16,
-  },
-  installedPill: { backgroundColor: C.greenSoft, borderRadius: 18, paddingHorizontal: 16, paddingVertical: 8 },
-  installedPillTxt: { color: C.green, fontWeight: '700', fontSize: 13.5 },
-  pageTitle: { fontSize: 30, fontWeight: '800', color: C.ink, marginBottom: 6 },
-  card: {
-    flexDirection: 'row', alignItems: 'center', gap: 14, backgroundColor: C.white,
-    borderWidth: 1, borderColor: C.lineL, borderRadius: 20, padding: 14, marginBottom: 12,
-  },
-  rowName: { fontSize: 18, fontWeight: '700', color: C.ink },
-  rowSub: { fontSize: 14, color: C.mut, marginTop: 2, lineHeight: 19 },
-  emptyTxt: { color: C.mut, fontSize: 15.5, textAlign: 'center', marginTop: 34, lineHeight: 22 },
-  aboutCard: {
-    flexDirection: 'row', alignItems: 'center', gap: 14, backgroundColor: C.white,
-    borderWidth: 1, borderColor: C.lineL, borderRadius: 20, padding: 16, marginTop: 14,
-  },
-  detailOverlay: {
-    position: 'absolute', top: 0, left: 0, right: 0, bottom: 0,
-    backgroundColor: C.white, elevation: 6,
-  },
-  soonTitle: { fontSize: 17, fontWeight: '700', color: C.mut, marginTop: 26, marginBottom: 12 },
-  soonRow: { flexDirection: 'row', gap: 12 },
-  soonCard: {
-    flex: 1, backgroundColor: C.white, borderWidth: 1, borderColor: C.lineL,
-    borderRadius: 20, padding: 14,
-  },
-  soonHead: {
-    flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between',
-  },
-  soonBadge: {
-    backgroundColor: '#eeece4', borderRadius: 10, paddingHorizontal: 8, paddingVertical: 3,
-  },
-  soonBadgeTxt: { color: C.mut, fontSize: 9.5, fontWeight: '800', letterSpacing: 0.4 },
-  soonName: { fontSize: 16.5, fontWeight: '700', color: '#4a4f4a', marginTop: 12 },
-  soonCat: { fontSize: 13.5, color: C.mut, marginTop: 3 },
-  updateCard: {
-    backgroundColor: C.white, borderWidth: 1.5, borderColor: C.gold,
-    borderRadius: 24, padding: 18, marginTop: 16,
-  },
-  whatsCard: {
-    backgroundColor: C.creamCard, borderWidth: 1, borderColor: C.lineL,
-    borderRadius: 24, padding: 18, marginTop: 16,
-  },
-  updateTag: { flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 10 },
-  updateTagTxt: { color: C.gold, fontWeight: '800', letterSpacing: 1.2, fontSize: 13 },
-  updateHead: { flexDirection: 'row', gap: 14, alignItems: 'center' },
-  updateName: { fontSize: 22, fontWeight: '800', color: C.ink },
-  progressRow: {
-    flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-end',
-    marginTop: 16,
-  },
-  progressLabel: { fontSize: 14.5, color: C.ink, fontWeight: '600', flex: 1 },
-  progressPct: { fontSize: 24, fontWeight: '800', color: C.green },
-  barTrack: {
-    height: 14, borderRadius: 7, backgroundColor: '#e8e6dc',
-    overflow: 'hidden', marginTop: 8,
-  },
-  barFill: { height: '100%', borderRadius: 7, backgroundColor: C.green },
-  updateError: { fontSize: 14, color: C.danger, marginTop: 12, lineHeight: 19 },
-  updateActions: { flexDirection: 'row', gap: 12, marginTop: 16 },
-  btnOutline: {
-    height: 50, borderRadius: 25, borderWidth: 1.5, borderColor: C.mut,
-    alignItems: 'center', justifyContent: 'center',
-  },
-  btnOutlineTxt: { fontSize: 16, fontWeight: '600', color: C.ink },
-  btnMain: {
-    height: 50, borderRadius: 25, backgroundColor: C.green,
-    alignItems: 'center', justifyContent: 'center', paddingHorizontal: 20,
-  },
-  btnDisabled: { backgroundColor: '#cdcdc6' },
-  btnMainTxt: { fontSize: 16, fontWeight: '700', color: '#fff' },
-  updateLink: { color: C.green, fontWeight: '700', fontSize: 15, textAlign: 'center' },
-  whatsHeading: {
-    fontSize: 15, fontWeight: '800', color: C.green, marginTop: 14, marginBottom: 4,
-  },
-  whatsRow: { flexDirection: 'row', gap: 10, marginTop: 6 },
-  whatsDot: {
-    width: 7, height: 7, borderRadius: 4, backgroundColor: C.gold, marginTop: 7,
-  },
-  whatsTxt: { flex: 1, fontSize: 14.5, color: C.ink, lineHeight: 20 },
-  noticeCard: {
-    backgroundColor: C.lgold, borderRadius: 20, padding: 18, marginTop: 22,
-  },
-  noticeTitle: { fontSize: 17, fontWeight: '800', color: '#6e4e00' },
-  noticeTxt: { color: '#6e4e00', fontSize: 14.5, lineHeight: 20, marginTop: 6 },
-  myAppsCard: {
-    backgroundColor: C.white, borderWidth: 1, borderColor: C.lineL,
-    borderRadius: 20, paddingHorizontal: 16, paddingVertical: 6, marginTop: 4,
-  },
-  myAppsHead: {
-    flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 12,
-  },
-  myAppRow: {
-    flexDirection: 'row', alignItems: 'center', gap: 12,
-    borderTopWidth: 1, borderTopColor: C.lineL, paddingVertical: 12,
-  },
-  myAppMain: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 12 },
-  myAppsNote: { color: C.mut, fontSize: 13.5, paddingVertical: 12 },
-  hereBadge: {
-    backgroundColor: C.greenSoft, borderRadius: 16,
-    paddingHorizontal: 14, paddingVertical: 8,
-  },
-  hereBadgeTxt: { color: C.green, fontWeight: '700', fontSize: 12.5 },
-  bottomNav: {
-    flexDirection: 'row', backgroundColor: C.white, borderTopWidth: 1, borderTopColor: C.lineL,
-    paddingTop: 8, paddingBottom: 18,
-  },
-  navItem: { flex: 1, alignItems: 'center', gap: 2 },
-  navPill: { paddingHorizontal: 22, paddingVertical: 4, borderRadius: 18 },
-  navPillOn: { backgroundColor: C.greenSoft },
-  navIcon: { fontSize: 22, color: C.mut },
-  navLabel: { fontSize: 13, color: C.mut },
-  loginTitle: { fontSize: 21, fontWeight: '800', color: C.ink, marginTop: 14 },
-  loginTxt: { color: C.mut, fontSize: 15, lineHeight: 21, textAlign: 'center', marginTop: 8 },
-  googleBtn: {
-    marginTop: 18, height: 52, borderRadius: 26, backgroundColor: C.green,
-    alignItems: 'center', justifyContent: 'center',
-  },
-  googleBtnTxt: { color: '#fff', fontWeight: '700', fontSize: 16.5 },
-  cancelTxt: { color: C.mut, fontWeight: '600', fontSize: 15.5, textAlign: 'center' },
-});
+function makeStyles(C: Palette) {
+  return StyleSheet.create({
+    root: { flex: 1, backgroundColor: C.cream },
+    content: { paddingHorizontal: 18, paddingTop: 52, paddingBottom: 28 },
+    header: { flexDirection: 'row', alignItems: 'center', gap: 14 },
+    storeName: { fontSize: 30, fontWeight: '800', color: C.ink },
+    storeSub: { fontSize: 14, color: C.mut },
+    searchBar: {
+      flexDirection: 'row', alignItems: 'center', gap: 10, backgroundColor: C.white,
+      borderWidth: 1, borderColor: C.lineL, borderRadius: 28, height: 56,
+      paddingHorizontal: 18, marginTop: 18, marginBottom: 6,
+    },
+    searchInput: { flex: 1, fontSize: 16.5, color: C.ink, paddingVertical: 0 },
+    featured: {
+      backgroundColor: C.white, borderWidth: 1, borderColor: C.lineL, borderRadius: 24,
+      padding: 18, marginTop: 16,
+    },
+    featuredTag: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+    goldDot: { width: 12, height: 12, borderRadius: 6, backgroundColor: C.gold },
+    featuredTagTxt: { color: C.gold, fontWeight: '800', letterSpacing: 1.2, fontSize: 13 },
+    featuredHead: { flexDirection: 'row', gap: 16, marginTop: 14, alignItems: 'center' },
+    featuredName: { fontSize: 26, fontWeight: '800', color: C.ink },
+    featuredFoot: {
+      flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginTop: 16,
+    },
+    installedPill: { backgroundColor: C.greenSoft, borderRadius: 18, paddingHorizontal: 16, paddingVertical: 8 },
+    installedPillTxt: { color: C.green, fontWeight: '700', fontSize: 13.5 },
+    pageTitle: { fontSize: 30, fontWeight: '800', color: C.ink, marginBottom: 6 },
+    card: {
+      flexDirection: 'row', alignItems: 'center', gap: 14, backgroundColor: C.white,
+      borderWidth: 1, borderColor: C.lineL, borderRadius: 20, padding: 14, marginBottom: 12,
+    },
+    accountTools: {
+      flexDirection: 'row', alignItems: 'center', alignSelf: 'flex-start',
+      marginTop: -4, marginRight: -6,
+    },
+    accountHeadRow: { flexDirection: 'row', alignItems: 'center' },
+    rowName: { fontSize: 18, fontWeight: '700', color: C.ink },
+    rowSub: { fontSize: 14, color: C.mut, marginTop: 2, lineHeight: 19 },
+    emptyTxt: { color: C.mut, fontSize: 15.5, textAlign: 'center', marginTop: 34, lineHeight: 22 },
+    aboutCard: {
+      flexDirection: 'row', alignItems: 'center', gap: 14, backgroundColor: C.white,
+      borderWidth: 1, borderColor: C.lineL, borderRadius: 20, padding: 16, marginTop: 14,
+    },
+    detailOverlay: {
+      position: 'absolute', top: 0, left: 0, right: 0, bottom: 0,
+      backgroundColor: C.cream, elevation: 6,
+    },
+    settingsOverlay: {
+      position: 'absolute', top: 0, left: 0, right: 0, bottom: 0,
+      backgroundColor: C.cream, elevation: 7,
+    },
+    soonTitle: { fontSize: 17, fontWeight: '700', color: C.mut, marginTop: 26, marginBottom: 12 },
+    soonRow: { flexDirection: 'row', gap: 12 },
+    soonCard: {
+      flex: 1, backgroundColor: C.white, borderWidth: 1, borderColor: C.lineL,
+      borderRadius: 20, padding: 14,
+    },
+    soonHead: {
+      flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between',
+    },
+    soonBadge: {
+      backgroundColor: C.softCircle, borderRadius: 10, paddingHorizontal: 8, paddingVertical: 3,
+    },
+    soonBadgeTxt: { color: C.mut, fontSize: 9.5, fontWeight: '800', letterSpacing: 0.4 },
+    soonName: { fontSize: 16.5, fontWeight: '700', color: C.ink, marginTop: 12 },
+    soonCat: { fontSize: 13.5, color: C.mut, marginTop: 3 },
+    updateCard: {
+      backgroundColor: C.white, borderWidth: 1.5, borderColor: C.gold,
+      borderRadius: 24, padding: 18, marginTop: 16,
+    },
+    whatsCard: {
+      backgroundColor: C.creamCard, borderWidth: 1, borderColor: C.lineL,
+      borderRadius: 24, padding: 18, marginTop: 16,
+    },
+    updateTag: { flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 10 },
+    updateTagTxt: { color: C.gold, fontWeight: '800', letterSpacing: 1.2, fontSize: 13 },
+    updateHead: { flexDirection: 'row', gap: 14, alignItems: 'center' },
+    updateName: { fontSize: 22, fontWeight: '800', color: C.ink },
+    progressRow: {
+      flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-end',
+      marginTop: 16,
+    },
+    progressLabel: { fontSize: 14.5, color: C.ink, fontWeight: '600', flex: 1 },
+    progressPct: { fontSize: 24, fontWeight: '800', color: C.green },
+    barTrack: {
+      height: 14, borderRadius: 7, backgroundColor: C.lineL,
+      overflow: 'hidden', marginTop: 8,
+    },
+    barFill: { height: '100%', borderRadius: 7, backgroundColor: C.green },
+    updateError: { fontSize: 14, color: C.danger, marginTop: 12, lineHeight: 19 },
+    updateActions: { flexDirection: 'row', gap: 12, marginTop: 16 },
+    btnOutline: {
+      height: 50, borderRadius: 25, borderWidth: 1.5, borderColor: C.mut,
+      alignItems: 'center', justifyContent: 'center',
+    },
+    btnOutlineTxt: { fontSize: 16, fontWeight: '600', color: C.ink },
+    btnMain: {
+      height: 50, borderRadius: 25, backgroundColor: C.green,
+      alignItems: 'center', justifyContent: 'center', paddingHorizontal: 20,
+    },
+    btnDisabled: { backgroundColor: C.lineL },
+    btnMainTxt: { fontSize: 16, fontWeight: '700', color: C.onAccent },
+    updateLink: { color: C.green, fontWeight: '700', fontSize: 15, textAlign: 'center' },
+    whatsHeading: {
+      fontSize: 15, fontWeight: '800', color: C.green, marginTop: 14, marginBottom: 4,
+    },
+    whatsRow: { flexDirection: 'row', gap: 10, marginTop: 6 },
+    whatsDot: {
+      width: 7, height: 7, borderRadius: 4, backgroundColor: C.gold, marginTop: 7,
+    },
+    whatsTxt: { flex: 1, fontSize: 14.5, color: C.ink, lineHeight: 20 },
+    myAppsCard: {
+      backgroundColor: C.white, borderWidth: 1, borderColor: C.lineL,
+      borderRadius: 20, paddingHorizontal: 16, paddingVertical: 6, marginTop: 4,
+    },
+    myAppsHead: {
+      flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 12,
+    },
+    myAppRow: {
+      flexDirection: 'row', alignItems: 'center', gap: 12,
+      borderTopWidth: 1, borderTopColor: C.lineL, paddingVertical: 12,
+    },
+    myAppMain: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 12 },
+    myAppsNote: { color: C.mut, fontSize: 13.5, paddingVertical: 12 },
+    hereBadge: {
+      backgroundColor: C.greenSoft, borderRadius: 16,
+      paddingHorizontal: 14, paddingVertical: 8,
+    },
+    hereBadgeTxt: { color: C.green, fontWeight: '700', fontSize: 12.5 },
+    bottomNav: {
+      flexDirection: 'row', backgroundColor: C.white, borderTopWidth: 1,
+      borderTopColor: C.lineL, paddingTop: 8, paddingBottom: 18,
+    },
+    navPill: {
+      position: 'absolute', top: 6, left: 0, width: 68, height: 34,
+      borderRadius: 17, backgroundColor: C.greenSoft,
+    },
+    navItem: { flex: 1, alignItems: 'center', gap: 3 },
+    navIconWrap: { height: 30, alignItems: 'center', justifyContent: 'center' },
+    navLabel: { fontSize: 13, color: C.mut },
+    navLabelOn: { color: C.green, fontWeight: '700' },
+    loginTitle: { fontSize: 21, fontWeight: '800', color: C.ink, marginTop: 14 },
+    loginTxt: { color: C.mut, fontSize: 15, lineHeight: 21, textAlign: 'center', marginTop: 8 },
+    googleBtn: {
+      marginTop: 18, height: 52, borderRadius: 26, backgroundColor: C.green,
+      alignItems: 'center', justifyContent: 'center',
+    },
+    googleBtnTxt: { color: C.onAccent, fontWeight: '700', fontSize: 16.5 },
+    cancelTxt: { color: C.mut, fontWeight: '600', fontSize: 15.5, textAlign: 'center' },
+    notifBackdrop: {
+      position: 'absolute', top: 0, left: 0, right: 0, bottom: 0,
+      backgroundColor: 'rgba(10,14,12,0.52)', alignItems: 'center',
+      justifyContent: 'center', paddingHorizontal: 22, elevation: 9,
+    },
+    notifCard: {
+      backgroundColor: C.white, borderRadius: 28, padding: 24,
+      alignItems: 'stretch',
+    },
+    notifBellWrap: {
+      width: 76, height: 76, borderRadius: 38, backgroundColor: C.greenSoft,
+      alignItems: 'center', justifyContent: 'center', alignSelf: 'center',
+    },
+    notifTitle: {
+      fontSize: 23, fontWeight: '800', color: C.ink, textAlign: 'center',
+      marginTop: 16,
+    },
+    notifTxt: {
+      color: C.mut, fontSize: 15.5, lineHeight: 22, textAlign: 'center',
+      marginTop: 10,
+    },
+    notifOnce: {
+      color: C.green, fontWeight: '700', fontSize: 15, textAlign: 'center',
+      marginTop: 8,
+    },
+  });
+}

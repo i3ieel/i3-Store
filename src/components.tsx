@@ -4,7 +4,7 @@
 // respeito ao "reduzir movimento" do sistema. Ícones são desenhados com
 // formas vetoriais (barras arredondadas giradas), nunca emoji; quem anima
 // é o painel, o ícone só acompanha a direção.
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AccessibilityInfo, ActivityIndicator, Animated, Easing, Image,
   KeyboardAvoidingView, LayoutAnimation, Modal, Platform, Pressable,
@@ -13,7 +13,7 @@ import {
 } from 'react-native';
 import { ACTION_LABEL } from './installed';
 import { metaOf } from './meta';
-import { C } from './theme';
+import { useTheme, type Palette } from './theme';
 import type { ActionKind, CatalogApp } from './types';
 
 if (Platform.OS === 'android' && UIManager.setLayoutAnimationEnabledExperimental) {
@@ -85,7 +85,7 @@ function Bar({
  * `direction` é para onde ele aponta fechado; aberto gira 180°.
  */
 export function Chevron({
-  open, color = C.ink, size = 20, direction = 'down',
+  open, color, size = 20, direction = 'down',
 }: {
   open: boolean;
   color?: string;
@@ -101,6 +101,7 @@ export function Chevron({
       useNativeDriver: true,
     }).start();
   }, [open, rot]);
+  const { C } = useTheme();
   const base = direction === 'down' ? 0 : direction === 'right' ? -90 : direction === 'left' ? 90 : 180;
   const arm = size * 0.58;
   const thick = Math.max(2.4, size * 0.14);
@@ -118,8 +119,8 @@ export function Chevron({
       }}
     >
       <View style={{ width: 0, height: 0 }}>
-        <Bar w={arm} thick={thick} color={color} rotate="45deg" x={-off} />
-        <Bar w={arm} thick={thick} color={color} rotate="-45deg" x={off} />
+        <Bar w={arm} thick={thick} color={color ?? C.ink} rotate="45deg" x={-off} />
+        <Bar w={arm} thick={thick} color={color ?? C.ink} rotate="-45deg" x={off} />
       </View>
     </Animated.View>
   );
@@ -127,12 +128,14 @@ export function Chevron({
 
 /** Seta desenhada com haste (→, ←, ↑, ↓). */
 export function ArrowIcon({
-  color = C.ink, size = 20, direction = 'right',
+  color, size = 20, direction = 'right',
 }: {
   color?: string;
   size?: number;
   direction?: 'right' | 'left' | 'up' | 'down';
 }) {
+  const { C } = useTheme();
+  const col = color ?? C.ink;
   const base = direction === 'right' ? 0 : direction === 'down' ? 90 : direction === 'left' ? 180 : 270;
   const thick = Math.max(2.4, size * 0.14);
   const head = size * 0.52;
@@ -145,61 +148,67 @@ export function ArrowIcon({
       }}
     >
       <View style={{ width: 0, height: 0 }}>
-        <Bar w={size * 0.92} thick={thick} color={color} rotate="0deg" x={-size * 0.02} />
-        <Bar w={head} thick={thick} color={color} rotate="45deg" x={size * 0.3} y={-headOff} />
-        <Bar w={head} thick={thick} color={color} rotate="-45deg" x={size * 0.3} y={headOff} />
+        <Bar w={size * 0.92} thick={thick} color={col} rotate="0deg" x={-size * 0.02} />
+        <Bar w={head} thick={thick} color={col} rotate="45deg" x={size * 0.3} y={-headOff} />
+        <Bar w={head} thick={thick} color={col} rotate="-45deg" x={size * 0.3} y={headOff} />
       </View>
     </View>
   );
 }
 
 /** X desenhado (fechar). */
-export function CloseIcon({ color = C.mut, size = 18 }: { color?: string; size?: number }) {
+export function CloseIcon({ color, size = 18 }: { color?: string; size?: number }) {
+  const { C } = useTheme();
+  const col = color ?? C.mut;
   const thick = Math.max(2.4, size * 0.15);
   return (
     <View style={{ width: size, height: size, alignItems: 'center', justifyContent: 'center' }}>
       <View style={{ width: 0, height: 0 }}>
-        <Bar w={size * 0.95} thick={thick} color={color} rotate="45deg" />
-        <Bar w={size * 0.95} thick={thick} color={color} rotate="-45deg" />
+        <Bar w={size * 0.95} thick={thick} color={col} rotate="45deg" />
+        <Bar w={size * 0.95} thick={thick} color={col} rotate="-45deg" />
       </View>
     </View>
   );
 }
 
 /** ✓ desenhado. */
-export function CheckIcon({ color = '#fff', size = 14 }: { color?: string; size?: number }) {
+export function CheckIcon({ color, size = 14 }: { color?: string; size?: number }) {
+  const { C } = useTheme();
+  const col = color ?? C.onAccent;
   const thick = Math.max(2.2, size * 0.18);
   return (
     <View style={{ width: size, height: size, alignItems: 'center', justifyContent: 'center' }}>
       <View style={{ width: 0, height: 0 }}>
-        <Bar w={size * 0.55} thick={thick} color={color} rotate="45deg" x={-size * 0.24} y={size * 0.1} />
-        <Bar w={size * 0.95} thick={thick} color={color} rotate="-50deg" x={size * 0.14} y={-size * 0.06} />
+        <Bar w={size * 0.55} thick={thick} color={col} rotate="45deg" x={-size * 0.24} y={size * 0.1} />
+        <Bar w={size * 0.95} thick={thick} color={col} rotate="-50deg" x={size * 0.14} y={-size * 0.06} />
       </View>
     </View>
   );
 }
 
 /** Menu ⋮ desenhado (três pontos). */
-export function DotsIcon({ color = C.mut, size = 20 }: { color?: string; size?: number }) {
+export function DotsIcon({ color, size = 20 }: { color?: string; size?: number }) {
+  const { C } = useTheme();
   const d = Math.max(3.4, size * 0.19);
   return (
     <View style={{ width: size, height: size, alignItems: 'center', justifyContent: 'center', gap: size * 0.16 }}>
       {[0, 1, 2].map((i) => (
-        <View key={i} style={{ width: d, height: d, borderRadius: d / 2, backgroundColor: color }} />
+        <View key={i} style={{ width: d, height: d, borderRadius: d / 2, backgroundColor: color ?? C.mut }} />
       ))}
     </View>
   );
 }
 
 /** Ícone de ordenação desenhado (linhas decrescentes + seta). */
-export function SortIcon({ color = C.mut, size = 18 }: { color?: string; size?: number }) {
+export function SortIcon({ color, size = 18 }: { color?: string; size?: number }) {
+  const { C } = useTheme();
   const thick = Math.max(2.2, size * 0.13);
   return (
     <View style={{ width: size, height: size, justifyContent: 'center', gap: size * 0.22 }}>
       {[0.95, 0.68, 0.42].map((f, i) => (
         <View
           key={i}
-          style={{ width: size * f, height: thick, borderRadius: thick / 2, backgroundColor: color }}
+          style={{ width: size * f, height: thick, borderRadius: thick / 2, backgroundColor: color ?? C.mut }}
         />
       ))}
     </View>
@@ -218,6 +227,7 @@ export function CircleArrow({
   size?: number;
   dark?: boolean;
 }) {
+  const { C } = useTheme();
   const bg = useState(() => new Animated.Value(open ? 1 : 0))[0];
   useEffect(() => {
     Animated.timing(bg, {
@@ -256,6 +266,7 @@ export function BackButton({
   label?: string;
   dark?: boolean;
 }) {
+  const { C } = useTheme();
   return (
     <PressScale
       onPress={onPress}
@@ -351,12 +362,14 @@ export function ActionButton({
   label?: string;
   flex?: boolean;
 }) {
+  const { C } = useTheme();
+  const styles = useMemo(() => makeStyles(C), [C]);
   const disabled = action === 'soon' || action === 'unavailable' || busy;
   const bg =
     action === 'soon' || action === 'unavailable'
-      ? dark ? C.surf : '#eeece4'
+      ? dark ? C.surf : C.softCircle
       : C.green;
-  const fg = action === 'soon' || action === 'unavailable' ? (dark ? C.mutD : C.mut) : '#fff';
+  const fg = action === 'soon' || action === 'unavailable' ? (dark ? C.mutD : C.mut) : C.onAccent;
   const btn = (
     <View
       style={[
@@ -368,7 +381,7 @@ export function ActionButton({
       ]}
     >
       {busy ? (
-        <ActivityIndicator color="#fff" size="small" />
+        <ActivityIndicator color={C.onAccent} size="small" />
       ) : (
         <Text style={[styles.actionTxt, small && { fontSize: 13 }, { color: fg }]}>
           {label ?? ACTION_LABEL[action]}
@@ -504,7 +517,7 @@ function StarGlyph({
 }
 
 export function Stars({
-  value, size = 18, onPick, color = C.gold, emptyColor = '#d8d2bd', spread,
+  value, size = 18, onPick, color, emptyColor, spread,
 }: {
   value: number;
   size?: number;
@@ -514,7 +527,24 @@ export function Stars({
   /** Estrelas espalhadas pela largura (avaliação do app). */
   spread?: boolean;
 }) {
+  const { C, isDark } = useTheme();
   const [burst, setBurst] = useState(0);
+  // Toque curto detectado no onTouchEnd (além do onPress): dentro do
+  // ScrollView da página, o responder do Pressable é cancelado quando o
+  // toque assenta a rolagem ou o dedo se move um pouco — era a causa de
+  // a estrela "nem sempre funcionar de primeira" (mesmo defeito já
+  // corrigido nas capturas de tela). Deduplicação: onTouchEnd + onPress
+  // do mesmo toque contam uma vez só.
+  const touch = useRef<{ x: number; y: number; t: number } | null>(null);
+  const lastPick = useRef<{ n: number; t: number }>({ n: 0, t: 0 });
+  const pick = (n: number) => {
+    if (!onPick) return;
+    const now = Date.now();
+    if (lastPick.current.n === n && now - lastPick.current.t < 500) return;
+    lastPick.current = { n, t: now };
+    if (n === Math.round(value)) setBurst((b) => b + 1);
+    onPick(n);
+  };
   return (
     <View
       style={
@@ -529,8 +559,8 @@ export function Stars({
           <StarGlyph
             frac={frac}
             size={size}
-            color={color}
-            emptyColor={emptyColor}
+            color={color ?? C.gold}
+            emptyColor={emptyColor ?? (isDark ? '#55615a' : '#d8d2bd')}
             index={n - 1}
             burst={onPick && n <= Math.round(value) ? burst : 0}
           />
@@ -538,11 +568,21 @@ export function Stars({
         return onPick ? (
           <Pressable
             key={n}
-            onPress={() => {
-              if (n === Math.round(value)) setBurst((b) => b + 1);
-              onPick(n);
+            onPress={() => pick(n)}
+            onTouchStart={(e) => {
+              const t = e.nativeEvent;
+              touch.current = { x: t.pageX, y: t.pageY, t: Date.now() };
             }}
-            hitSlop={10}
+            onTouchEnd={(e) => {
+              const start = touch.current;
+              touch.current = null;
+              if (!start) return;
+              const t = e.nativeEvent;
+              const moved = Math.hypot(t.pageX - start.x, t.pageY - start.y);
+              if (moved < 16 && Date.now() - start.t < 600) pick(n);
+            }}
+            onTouchCancel={() => { touch.current = null; }}
+            hitSlop={spread ? 6 : 4}
             accessibilityLabel={`${n} estrela${n > 1 ? 's' : ''}`}
             accessibilityRole="button"
             accessibilityState={{ selected: Math.round(value) === n }}
@@ -558,6 +598,7 @@ export function Stars({
 }
 
 export function Avatar({ name, photo, size = 40 }: { name: string; photo?: string; size?: number }) {
+  const { C } = useTheme();
   const [err, setErr] = useState(false);
   if (photo && !err) {
     return (
@@ -575,7 +616,7 @@ export function Avatar({ name, photo, size = 40 }: { name: string; photo?: strin
         alignItems: 'center', justifyContent: 'center',
       }}
     >
-      <Text style={{ color: '#fff', fontWeight: '700', fontSize: size * 0.45 }}>
+      <Text style={{ color: C.onAccent, fontWeight: '700', fontSize: size * 0.45 }}>
         {(name || '?').trim().charAt(0).toUpperCase()}
       </Text>
     </View>
@@ -592,19 +633,26 @@ export function Avatar({ name, photo, size = 40 }: { name: string; photo?: strin
  * porque medir dentro de um container já recolhido a zero trava o
  * painel em zero. A cópia de medição não recebe toques nem leitor de
  * tela; quem aparece é a cópia visível dentro do clip.
+ *
+ * `delayMs`/`durationMs` permitem sequenciar painéis vizinhos (o
+ * resumo fechado sai antes de o texto completo entrar — sem os dois
+ * textos animando ao mesmo tempo um sobre o outro).
  */
 export function AnimatedCollapse({
-  open, children, style,
+  open, children, style, delayMs = 0, durationMs = EXPAND_MS,
 }: {
   open: boolean;
   children: React.ReactNode;
   style?: StyleProp<ViewStyle>;
+  delayMs?: number;
+  durationMs?: number;
 }) {
   const [measured, setMeasured] = useState<number | null>(null);
   const [rendered, setRendered] = useState(open);
   const height = useState(() => new Animated.Value(0))[0];
   const opacity = useState(() => new Animated.Value(open ? 1 : 0))[0];
   const firstMeasure = useRef(true);
+  const prevOpen = useRef(open);
 
   useEffect(() => {
     if (open) setRendered(true);
@@ -614,29 +662,41 @@ export function AnimatedCollapse({
     if (measured === null) return;
     if (firstMeasure.current) {
       firstMeasure.current = false;
+      prevOpen.current = open;
       height.setValue(open ? measured : 0);
       opacity.setValue(open ? 1 : 0);
       return;
     }
+    // Só atrasa quando o estado abriu/fechou; reajuste de altura com o
+    // painel já aberto (tema, rotação, texto) é imediato.
+    const toggled = prevOpen.current !== open;
+    prevOpen.current = open;
+    const delay = reducedMotion || !toggled ? 0 : delayMs;
     const anim = Animated.parallel([
-      Animated.timing(height, {
-        toValue: open ? measured : 0,
-        duration: reducedMotion ? 0 : EXPAND_MS,
-        easing: Easing.inOut(Easing.cubic),
-        useNativeDriver: false,
-      }),
-      Animated.timing(opacity, {
-        toValue: open ? 1 : 0,
-        duration: reducedMotion ? 0 : EXPAND_MS - 40,
-        easing: Easing.inOut(Easing.cubic),
-        useNativeDriver: false,
-      }),
+      Animated.sequence([
+        Animated.delay(delay),
+        Animated.timing(height, {
+          toValue: open ? measured : 0,
+          duration: reducedMotion ? 0 : durationMs,
+          easing: Easing.inOut(Easing.cubic),
+          useNativeDriver: false,
+        }),
+      ]),
+      Animated.sequence([
+        Animated.delay(delay),
+        Animated.timing(opacity, {
+          toValue: open ? 1 : 0,
+          duration: reducedMotion ? 0 : Math.max(0, durationMs - 40),
+          easing: Easing.inOut(Easing.cubic),
+          useNativeDriver: false,
+        }),
+      ]),
     ]);
     anim.start(({ finished }) => {
       if (finished && !open) setRendered(false);
     });
     return () => anim.stop();
-  }, [open, measured, height, opacity]);
+  }, [open, measured, height, opacity, delayMs, durationMs]);
 
   return (
     <View style={[{ position: 'relative' }, style]}>
@@ -655,15 +715,7 @@ export function AnimatedCollapse({
       </View>
       {rendered ? (
         <Animated.View style={{ height, opacity, overflow: 'hidden' }}>
-          <Animated.View
-            style={{
-              transform: [{
-                translateY: opacity.interpolate({ inputRange: [0, 1], outputRange: [-8, 0] }),
-              }],
-            }}
-          >
-            {children}
-          </Animated.View>
+          {children}
         </Animated.View>
       ) : null}
     </View>
@@ -671,10 +723,17 @@ export function AnimatedCollapse({
 }
 
 /**
- * Seção expansível clara (Suporte para apps, Segurança dos dados...):
+ * Seção expansível (Suporte para apps, Segurança dos dados...):
  * título + seta desenhada em círculo suave, abre/recolhe com o padrão
  * único (altura medida + fade). `preview` é um resumo curto visível só
  * enquanto está fechada.
+ *
+ * Sequência sem sobreposição: ao abrir, o resumo recolhe primeiro
+ * (160ms) e só então o conteúdo completo expande; ao fechar, o
+ * conteúdo recolhe e o resumo volta depois. Antes os dois animavam
+ * juntos — o resumo (primeiras frases) e o texto completo (que começa
+ * com as mesmas frases) ficavam visíveis ao mesmo tempo, um invadindo
+ * o espaço do outro, ainda com um deslocamento vertical extra.
  */
 export function Expandable({
   title, children, dark, defaultOpen, preview,
@@ -685,6 +744,8 @@ export function Expandable({
   defaultOpen?: boolean;
   preview?: string;
 }) {
+  const { C } = useTheme();
+  const styles = useMemo(() => makeStyles(C), [C]);
   const [open, setOpen] = useState(!!defaultOpen);
   return (
     <View style={[styles.expand, dark && { borderBottomColor: C.lineD }]}>
@@ -695,18 +756,104 @@ export function Expandable({
         accessibilityState={{ expanded: open }}
         accessibilityLabel={title}
       >
-        <Text style={[styles.expandTitle, dark && { color: '#fff' }]}>{title}</Text>
+        <Text style={[styles.expandTitle, dark && { color: C.ink }]}>{title}</Text>
         <CircleArrow open={open} direction="down" dark={dark} />
       </Pressable>
       {preview ? (
-        <AnimatedCollapse open={!open}>
+        <AnimatedCollapse
+          open={!open}
+          durationMs={open ? 160 : 220}
+          delayMs={open ? 0 : 170}
+        >
           <Text style={[styles.expandPreview, dark && { color: C.mutD }]}>{preview}</Text>
         </AnimatedCollapse>
       ) : null}
-      <AnimatedCollapse open={open}>
+      <AnimatedCollapse
+        open={open}
+        durationMs={open ? 300 : 220}
+        delayMs={open && preview ? 130 : 0}
+      >
         <View style={{ paddingBottom: 18 }}>{children}</View>
       </AnimatedCollapse>
     </View>
+  );
+}
+
+/**
+ * Saída suave ao apagar (avaliação/comentário próprio): o card
+ * encolhe (altura na lista vertical, largura no carrossel),
+ * desvanece e desliza um pouco; os vizinhos se acomodam sem salto
+ * porque o espaço fecha junto. Se `active` voltar a false (o
+ * servidor recusou), ele reabre do mesmo jeito. Respeita "reduzir
+ * movimento" (some na hora). `fixedWidth` mantém o conteúdo sem
+ * refluir enquanto a largura fecha no carrossel.
+ */
+export function CollapseOut({
+  active, axis = 'vertical', fixedWidth, gap = 0, style, children,
+}: {
+  active: boolean;
+  axis?: 'vertical' | 'horizontal';
+  fixedWidth?: number;
+  /** Espaço entre vizinhos (gap do pai) compensado ao fechar. */
+  gap?: number;
+  style?: StyleProp<ViewStyle>;
+  children: React.ReactNode;
+}) {
+  const [natural, setNatural] = useState<number | null>(null);
+  const progress = useState(() => new Animated.Value(0))[0]; // 0 aberto, 1 fechado
+  useEffect(() => {
+    Animated.timing(progress, {
+      toValue: active ? 1 : 0,
+      duration: reducedMotion ? 0 : 340,
+      easing: Easing.inOut(Easing.cubic),
+      useNativeDriver: false,
+    }).start();
+  }, [active, progress]);
+  const size =
+    natural === null
+      ? undefined
+      : progress.interpolate({ inputRange: [0, 1], outputRange: [natural, 0] });
+  return (
+    <Animated.View
+      pointerEvents={active ? 'none' : 'auto'}
+      style={[
+        style,
+        {
+          overflow: 'hidden',
+          opacity: progress.interpolate({ inputRange: [0, 1], outputRange: [1, 0] }),
+          transform: [{
+            translateX: progress.interpolate({
+              inputRange: [0, 1],
+              outputRange: [0, axis === 'horizontal' ? -18 : 26],
+            }),
+          }],
+          ...(axis === 'vertical'
+            ? { height: size }
+            : {
+                width: size,
+                marginRight: progress.interpolate({
+                  inputRange: [0, 1], outputRange: [0, -gap],
+                }),
+              }),
+        },
+      ]}
+    >
+      <View
+        style={[
+          fixedWidth ? { width: fixedWidth } : undefined,
+          axis === 'horizontal' ? { flex: 1 } : undefined,
+        ]}
+        onLayout={(e) => {
+          if (active) return; // não remede fechando
+          const v = axis === 'vertical'
+            ? e.nativeEvent.layout.height
+            : e.nativeEvent.layout.width;
+          if (v > 0) setNatural((n) => (n === v ? n : v));
+        }}
+      >
+        {children}
+      </View>
+    </Animated.View>
   );
 }
 
@@ -730,6 +877,8 @@ export function Sheet({
   subtitle?: string;
   children: React.ReactNode;
 }) {
+  const { C } = useTheme();
+  const styles = useMemo(() => makeStyles(C), [C]);
   const [mounted, setMounted] = useState(visible);
   const progress = useState(() => new Animated.Value(0))[0];
 
@@ -755,7 +904,7 @@ export function Sheet({
     <Modal visible transparent animationType="none" onRequestClose={onClose}>
       <KeyboardAvoidingView
         style={{ flex: 1 }}
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
       >
         <Animated.View
           style={[
@@ -807,7 +956,7 @@ export function Sheet({
   );
 }
 
-const styles = StyleSheet.create({
+const makeStyles = (C: Palette) => StyleSheet.create({
   actionBtn: {
     minWidth: 132, paddingHorizontal: 22, height: 46, borderRadius: 23,
     alignItems: 'center', justifyContent: 'center',
@@ -823,18 +972,18 @@ const styles = StyleSheet.create({
   expandPreview: { color: C.mut, fontSize: 15, lineHeight: 21, paddingBottom: 16, marginTop: -6 },
   sheetBackdrop: {
     position: 'absolute', top: 0, left: 0, right: 0, bottom: 0,
-    backgroundColor: 'rgba(6,40,30,0.48)',
+    backgroundColor: 'rgba(0,0,0,0.48)',
   },
   sheet: {
     marginTop: 'auto',
     backgroundColor: C.white, borderTopLeftRadius: 28, borderTopRightRadius: 28,
     paddingHorizontal: 22, paddingBottom: 26, maxHeight: '90%',
-    shadowColor: '#063d2e', shadowOpacity: 0.25, shadowRadius: 24,
+    shadowColor: '#000', shadowOpacity: 0.25, shadowRadius: 24,
     shadowOffset: { width: 0, height: -6 }, elevation: 16,
   },
   sheetHandle: {
     alignSelf: 'center', width: 44, height: 5, borderRadius: 3,
-    backgroundColor: '#d8d4c6', marginTop: 10,
+    backgroundColor: C.lineL, marginTop: 10,
   },
   sheetHead: {
     flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',

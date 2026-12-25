@@ -69,6 +69,18 @@ export async function loadCatalog(): Promise<CatalogResult> {
 export const loadStats = (appId: string): Promise<AppStats> =>
   req(`/api/stats?app=${encodeURIComponent(appId)}`);
 
+/** Registra o aparelho para o aviso instantâneo de versão nova (push).
+ *  Com login, o servidor liga o aparelho à conta; sem login, fica
+ *  anônimo por aparelho. O servidor não regrava se nada mudou. */
+export const registerPushToken = (token: string, platform: string, appVersion: string) =>
+  req('/api/push/register', {
+    method: 'POST',
+    body: JSON.stringify({ token, platform, appVersion }),
+  });
+
+export const unregisterPushToken = (token: string) =>
+  req('/api/push/register', { method: 'DELETE', body: JSON.stringify({ token }) });
+
 export const postReview = (app: string, stars: number, text: string) =>
   req('/api/review', { method: 'POST', body: JSON.stringify({ app, stars, text }) });
 
