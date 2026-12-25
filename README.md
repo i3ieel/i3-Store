@@ -42,27 +42,19 @@ assinatura e sobe o artefato `i3-Store.apk`. Push comum não compila.
 
 Local: `npm install`, `npx tsc --noEmit`, `npx expo-doctor`.
 
-## ⚠️ Firebase (login com Google): registrado, falta o SHA-1
+## Firebase (login com Google): registrado com SHA-1
 
 O aplicativo Android `com.gabriel.i3store` (apelido i3-Store) foi
-registrado em 2026-12-25 no projeto `calendario-de-escala-v1`, o
-`google-services.json` está na raiz do projeto, ligado em
+registrado em 2026-12-25 no projeto `calendario-de-escala-v1`, com a
+impressão digital **SHA-1** da chave de assinatura adicionada no Firebase
+Console. O `google-services.json` final (com cliente OAuth Android tipo 1
+e web tipo 3) está na raiz do projeto, ligado em
 `expo.android.googleServicesFile` no `app.json`, e o `appId` em
-`src/firebase.ts` já é o da i3-Store. O `webClientId` é o cliente web do
+`src/firebase.ts` é o da i3-Store. O `webClientId` é o cliente web do
 mesmo projeto.
 
-Falta, antes de compilar:
-
-1. Adicionar a impressão digital **SHA-1** da chave de assinatura da
-   i3-Store nas configurações do aplicativo Android no Firebase Console.
-2. Baixar o **`google-services.json` final** (ele passa a trazer também o
-   cliente OAuth Android tipo 1), substituir o arquivo da raiz e subir.
-   O `appId` não muda.
-
-Sem o SHA-1, o login com Google mostra um erro amigável pedindo o
-cadastro (não quebra o aplicativo); navegar, ver estatísticas e abrir
-aplicativos instalados funciona. `google-services.json` não é segredo e
-pode ir para o repositório. Keystore e senhas, nunca.
+`google-services.json` não é segredo e pode ir para o repositório.
+Keystore e senhas, nunca.
 
 ## Estrutura
 

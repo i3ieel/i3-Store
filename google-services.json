@@ -14,6 +14,14 @@
       },
       "oauth_client": [
         {
+          "client_id": "610370187971-oluvbhkesf2odc5snap33ut1kqniqlf6.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.gabriel.i3store",
+            "certificate_hash": "20a0ded5359ed52ce8b5544a46166c7dc7ff16c0"
+          }
+        },
+        {
           "client_id": "610370187971-9gnrfakdtht5017gogvg34aeai9kmtvk.apps.googleusercontent.com",
           "client_type": 3
         }
