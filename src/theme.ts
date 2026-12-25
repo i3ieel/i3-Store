@@ -9,6 +9,19 @@ import React, {
 } from 'react';
 
 export type Mode = 'light' | 'dark';
+
+/**
+ * Dourado da bolinha-guia de atualização da própria i3-Store: a MESMA
+ * cor em toda a trilha (foto na Home → engrenagem na Conta → card
+ * Informações do app → botão Atualizar), em qualquer tema/modo — por
+ * isso é fixa e não usa o `gold` do tema (que muda, ex.: vermelho no
+ * Natal). Legível no claro e no escuro.
+ */
+export const UPDATE_GOLD = '#f7b500';
+/** Texto sobre o dourado (botão Atualizar). */
+export const UPDATE_GOLD_INK = '#3a2a00';
+/** Fundo suave do destaque dourado (sobre claro ou escuro). */
+export const UPDATE_GOLD_SOFT = 'rgba(247,181,0,0.16)';
 export type ThemeId =
   | 'padrao' | 'natal' | 'ano-novo' | 'carnaval' | 'pascoa'
   | 'festa-junina' | 'halloween'

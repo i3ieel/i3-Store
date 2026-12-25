@@ -66,8 +66,20 @@ export async function loadCatalog(): Promise<CatalogResult> {
   }
 }
 
-export const loadStats = (appId: string): Promise<AppStats> =>
-  req(`/api/stats?app=${encodeURIComponent(appId)}`);
+/**
+ * Estatísticas/avaliações. Com `fresh`, pede leitura sem o cache de 60s
+ * do servidor (`fresh=1`) e com cache-bust na URL — usado logo depois
+ * de publicar/apagar uma avaliação, quando o KV ainda pode devolver a
+ * lista velha por consistência eventual.
+ */
+export const loadStats = (
+  appId: string,
+  opts?: { fresh?: boolean },
+): Promise<AppStats> =>
+  req(
+    `/api/stats?app=${encodeURIComponent(appId)}` +
+      (opts?.fresh ? `&fresh=1&_=${Date.now()}` : ''),
+  );
 
 /** Registra o aparelho para o aviso instantâneo de versão nova (push).
  *  Com login, o servidor liga o aparelho à conta; sem login, fica
@@ -81,10 +93,28 @@ export const registerPushToken = (token: string, platform: string, appVersion: s
 export const unregisterPushToken = (token: string) =>
   req('/api/push/register', { method: 'DELETE', body: JSON.stringify({ token }) });
 
-export const postReview = (app: string, stars: number, text: string) =>
+/** Avaliação confirmada pelo servidor na resposta do POST. */
+export interface PostedReview {
+  id: string;
+  name: string;
+  photo: string;
+  stars: number;
+  text: string;
+  createdAt: string;
+  updatedAt: string;
+  mine: true;
+}
+
+export const postReview = (
+  app: string,
+  stars: number,
+  text: string,
+): Promise<{ ok: true; review: PostedReview }> =>
   req('/api/review', { method: 'POST', body: JSON.stringify({ app, stars, text }) });
 
-export const deleteReview = (app: string) =>
+export const deleteReview = (
+  app: string,
+): Promise<{ ok: true; deleted: true; id: string }> =>
   req('/api/review', { method: 'DELETE', body: JSON.stringify({ app }) });
 
 export const postReply = (app: string, reviewId: string, text: string, replyId?: string) =>

@@ -15,7 +15,7 @@ import {
 import { loadCatalog } from './src/api';
 import {
   ActionButton, AnimatedCollapse, AppIcon, Avatar, CircleArrow,
-  isReducedMotion, Logo, PressScale, Sheet,
+  isReducedMotion, Logo, PressScale, Sheet, UpdateDot,
 } from './src/components';
 import { DetailScreen } from './src/DetailScreen';
 import {
@@ -26,13 +26,15 @@ import { DownloadSheet } from './src/DownloadSheet';
 import {
   friendlyAuthError, signInWithGoogle, signOutAll, watchAuth, type CloudUser,
 } from './src/firebase';
-import { actionFor, nativeAvailable, openInstalledApp, refreshInstalled } from './src/installed';
+import {
+  actionFor, nativeAvailable, openInstalledApp, refreshInstalled, storeHasUpdate,
+} from './src/installed';
 import { metaOf } from './src/meta';
 import { notifyUpdates } from './src/notifications';
 import { SeasonalFX } from './src/SeasonalFX';
 import {
-  AppBackground, GearButton, PersonalizationScreen, SettingsScreen,
-  SunMoonToggle,
+  AppBackground, AppInfoScreen, GearButton, PersonalizationScreen,
+  SettingsScreen, SunMoonToggle,
 } from './src/Settings';
 import { ThemeProvider, useTheme, type Palette } from './src/theme';
 import { fmtMB, parseReleaseNotes } from './src/utils';
@@ -43,7 +45,7 @@ import type { Catalog, CatalogApp, InstalledInfo } from './src/types';
 import { cmpVersion, fmtDate, norm } from './src/utils';
 
 type Tab = 'home' | 'account';
-type SettingsPage = 'settings' | 'personalization' | null;
+type SettingsPage = 'settings' | 'personalization' | 'appinfo' | null;
 
 const NOTIF_CARD_KEY = 'i3store:notif-card:v1';
 
@@ -322,7 +324,7 @@ function StoreApp() {
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
       if (downloadApp) { setDownloadApp(null); return true; }
       if (loginOpen) { setLoginOpen(false); return true; }
-      if (settingsPage === 'personalization') {
+      if (settingsPage === 'personalization' || settingsPage === 'appinfo') {
         setSettingsPage('settings');
         return true;
       }
@@ -407,6 +409,15 @@ function StoreApp() {
     ]);
   }, []);
 
+  // Própria i3-Store: versão nova no catálogo acende a bolinha-guia
+  // dourada (foto na Home → engrenagem na Conta → Informações do app
+  // → Atualizar) e some quando estiver atualizada.
+  const storeApp = apps.find((a) => a.id === 'i3-store') ?? null;
+  const hasStoreUpdate = storeHasUpdate(storeApp);
+  const storeInstalledVersion =
+    installed['i3-store']?.versionName ?? CURRENT_VERSION;
+  const catalogKnown = !!catalog && catalog.source !== 'fallback' && !!storeApp?.version;
+
   const featured = apps.find((a) => a.featured && !a.soon) ?? apps.find((a) => !a.soon);
   const soon = apps.filter((a) => a.soon);
   const mine = apps.filter((a) => !a.soon);
@@ -427,7 +438,11 @@ function StoreApp() {
   }, [apps, query]);
 
   /* ----- Card de nova versão na tela inicial (estilo Minha Escala) ----- */
-  const updates = apps.filter((a) => actionFor(a, installed[a.id]) === 'update');
+  const updates = apps.filter(
+    (a) =>
+      actionFor(a, installed[a.id]) === 'update' ||
+      (a.id === 'i3-store' && hasStoreUpdate),
+  );
 
   function updateCard(app: CatalogApp) {
     const info = installed[app.id];
@@ -683,9 +698,25 @@ function StoreApp() {
                 <Text style={styles.storeName}>i3-Store</Text>
                 <Text style={styles.storeSub}>Loja oficial dos seus aplicativos</Text>
               </View>
-              {/* Toque no perfil abre a Conta — nunca desconecta direto. */}
-              <Pressable onPress={() => setTab('account')} accessibilityLabel="Minha conta">
-                <Avatar name={user?.displayName || 'G'} photo={user?.photoURL || undefined} size={46} />
+              {/* Toque no perfil abre a Conta — nunca desconecta direto.
+                  Com versão nova da i3-Store, a bolinha-guia dourada
+                  fica no canto da foto. */}
+              <Pressable
+                onPress={() => setTab('account')}
+                accessibilityLabel={
+                  hasStoreUpdate
+                    ? 'Minha conta — versão nova da i3-Store disponível'
+                    : 'Minha conta'
+                }
+              >
+                <View>
+                  <Avatar name={user?.displayName || 'G'} photo={user?.photoURL || undefined} size={46} />
+                  {hasStoreUpdate ? (
+                    <View style={styles.avatarDot}>
+                      <UpdateDot size={14} />
+                    </View>
+                  ) : null}
+                </View>
               </Pressable>
             </View>
 
@@ -800,7 +831,7 @@ function StoreApp() {
                 {/* Sol/lua e engrenagem pequenos, na mesma linha do card. */}
                 <View style={styles.accountTools}>
                   <SunMoonToggle />
-                  <GearButton onPress={() => setSettingsPage('settings')} />
+                  <GearButton onPress={() => setSettingsPage('settings')} showDot={hasStoreUpdate} />
                 </View>
               </View>
             ) : (
@@ -809,7 +840,7 @@ function StoreApp() {
                   <Text style={[styles.rowName, { flex: 1 }]}>Você ainda não entrou</Text>
                   <View style={styles.accountTools}>
                     <SunMoonToggle />
-                    <GearButton onPress={() => setSettingsPage('settings')} />
+                    <GearButton onPress={() => setSettingsPage('settings')} showDot={hasStoreUpdate} />
                   </View>
                 </View>
                 <Text style={styles.rowSub}>
@@ -975,6 +1006,24 @@ function StoreApp() {
             <SettingsScreen
               onBack={() => setSettingsPage(null)}
               onOpenPersonalization={() => setSettingsPage('personalization')}
+              onOpenAppInfo={() => setSettingsPage('appinfo')}
+              hasStoreUpdate={hasStoreUpdate}
+              installedVersion={storeInstalledVersion}
+            />
+          ) : settingsPage === 'appinfo' ? (
+            <AppInfoScreen
+              onBack={() => setSettingsPage('settings')}
+              storeApp={storeApp}
+              installedVersion={storeInstalledVersion}
+              hasUpdate={hasStoreUpdate}
+              catalogKnown={catalogKnown}
+              userLogged={!!user}
+              onRequireLogin={(app) => {
+                setPendingDownload(app);
+                setPendingHome(true);
+                setLoginOpen(true);
+              }}
+              onRefresh={() => void refreshAll()}
             />
           ) : (
             <PersonalizationScreen
@@ -1032,6 +1081,7 @@ function makeStyles(C: Palette) {
     root: { flex: 1, backgroundColor: C.cream },
     content: { paddingHorizontal: 18, paddingTop: 52, paddingBottom: 28 },
     header: { flexDirection: 'row', alignItems: 'center', gap: 14 },
+    avatarDot: { position: 'absolute', top: -4, right: -4, zIndex: 1 },
     storeName: { fontSize: 30, fontWeight: '800', color: C.ink },
     storeSub: { fontSize: 14, color: C.mut },
     searchBar: {

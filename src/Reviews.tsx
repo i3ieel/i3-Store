@@ -2,7 +2,9 @@
 // referência aprovada adaptado ao tema (claro/escuro/festivo): resumo
 // com média e barras reais, carrossel horizontal de comentários
 // espiando o próximo e janela completa com chips de filtro e
-// ordenação. Abaixo do título, o cartão discreto do GitHub do Gabriel.
+// ordenação. Sem avaliações, fica só o card "Ver todas as avaliações"
+// (nada de card vazio bugado nem botão de avaliar — avaliar é pelas
+// estrelas no topo da página; o GitHub do Gabriel mora no Suporte).
 // O carrossel e a janela completa são duas renderizações dos mesmos
 // dados: cada uma tem identidade e handlers próprios (menu, respostas,
 // editor), para um toque numa nunca abrir o editor na outra.
@@ -10,11 +12,12 @@
 // rascunho só viram nota ao salvar — fechar sem salvar reverte.
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  ActivityIndicator, Alert, Animated, Easing, Linking, Modal, Pressable,
+  ActivityIndicator, Alert, Animated, Easing, Modal, Pressable,
   ScrollView, StyleSheet, Text, TextInput, View, useWindowDimensions,
 } from 'react-native';
 import {
   deleteReply, deleteReview, friendlyApiError, postReply, postReview, postVote,
+  type PostedReview,
 } from './api';
 import {
   AnimatedCollapse, AppIcon, Avatar, BackButton, CheckIcon, CircleArrow,
@@ -23,7 +26,7 @@ import {
 } from './components';
 import type { CloudUser } from './firebase';
 import { useTheme, type Palette } from './theme';
-import type { AppStats, CatalogApp, Review } from './types';
+import type { AppStats, CatalogApp, Review, StatsReloadResult } from './types';
 import { fmtDateShort, relativeDayLabel } from './utils';
 
 type Filter = 'all' | 'positive' | 'negative' | 1 | 2 | 3 | 4 | 5;
@@ -54,6 +57,10 @@ const PENDING_TTL_MS = 10 * 60 * 1000;
 
 const wait = (ms: number) =>
   new Promise<void>((resolve) => setTimeout(resolve, isReducedMotion() ? 0 : ms));
+
+/** Espera de verdade (rede), mesmo com "reduzir movimento" ligado. */
+const sleep = (ms: number) =>
+  new Promise<void>((resolve) => setTimeout(resolve, ms));
 
 const isLoginError = (e: any) => {
   const code = String(e?.code ?? e?.message ?? '');
@@ -238,14 +245,18 @@ type PendingAction =
   | { kind: 'vote'; reviewId: string; vote: 'up' | 'down'; at: number };
 
 export function Reviews({
-  app, stats, user, onRequireLogin, reload, formRequest, onFormClose,
-  registerBack,
+  app, stats, user, onRequireLogin, reload, onConfirmedReview,
+  onDeletedReview, formRequest, onFormClose, registerBack,
 }: {
   app: CatalogApp;
   stats: AppStats | null;
   user: CloudUser | null;
   onRequireLogin: () => void;
-  reload: () => Promise<void>;
+  reload: (opts?: { fresh?: boolean }) => Promise<StatsReloadResult>;
+  /** POST confirmou: insere a avaliação na tela já (otimista confirmado). */
+  onConfirmedReview: (posted: PostedReview) => void;
+  /** DELETE confirmou: tira da tela já, sem ressuscitar em leitura velha. */
+  onDeletedReview: (id: string) => void;
   /** Pedido vindo das estrelas/"Escreva uma resenha" do topo da página. */
   formRequest?: { stars: number | null; nonce: number } | null;
   /** Formulário fechou (salvando ou não): o rascunho do topo reverte. */
@@ -266,6 +277,9 @@ export function Reviews({
   const [displayStars, setDisplayStars] = useState(5);
   const [formText, setFormText] = useState('');
   const [formBusy, setFormBusy] = useState(false);
+  // Aviso dentro da folha (ex.: salvou, mas a lista ainda não
+  // confirmou) — sem fechar a folha nem perder o texto.
+  const [formNote, setFormNote] = useState<string | null>(null);
   const [replyBusy, setReplyBusy] = useState(false);
   const formBusyRef = useRef(false);
   const replyBusyRef = useRef(false);
@@ -396,6 +410,7 @@ export function Reviews({
   /* ---------------- Formulário de avaliação ---------------- */
   const closeForm = useCallback(() => {
     setFormOpen(false);
+    setFormNote(null);
     onFormClose?.();
   }, [onFormClose]);
 
@@ -412,6 +427,7 @@ export function Reviews({
       }
       formPresetRef.current = presetStars ?? null;
       formDirtyRef.current = false;
+      setFormNote(null);
       const stars = presetStars ?? mine?.stars ?? 5;
       setFormStars(stars);
       setDisplayStars(0);
@@ -463,10 +479,35 @@ export function Reviews({
     }
     formBusyRef.current = true;
     setFormBusy(true);
+    setFormNote(null);
     try {
-      await postReview(app.id, formStars, formText.trim().slice(0, 500));
-      await reload().catch(() => {});
-      closeForm();
+      const { review } = await postReview(
+        app.id, formStars, formText.trim().slice(0, 500),
+      );
+      // Salvou de verdade (resposta do POST): a avaliação entra na
+      // tela já, a partir dessa resposta — não depende de reler a
+      // lista, que pode vir velha do cache/KV por alguns segundos.
+      onConfirmedReview(review);
+      // Verificação: novas leituras frescas (sem cache, com
+      // cache-bust) até o servidor devolver a avaliação. Só fecha a
+      // folha quando confirmar; se não confirmar nas tentativas,
+      // avisa dentro da folha, sem fechar nem perder o texto — tocar
+      // em Publicar de novo é seguro (uma avaliação por perfil).
+      let confirmed = false;
+      for (const delay of [0, 700, 1500, 3000]) {
+        if (delay) await sleep(delay);
+        const result = await reload({ fresh: true }).catch(() => null);
+        if (result?.mineConfirmed) { confirmed = true; break; }
+      }
+      if (confirmed) {
+        closeForm();
+      } else {
+        setFormNote(
+          'Sua avaliação foi salva e já aparece na página, mas a lista ' +
+          'ainda não confirmou por aqui. Se ela não estiver lá ao ' +
+          'fechar, toque em Publicar de novo — seu texto fica guardado.',
+        );
+      }
     } catch (e) {
       if (isLoginError(e)) {
         // Sessão venceu: mantém a folha com o texto e retoma o envio
@@ -474,7 +515,8 @@ export function Reviews({
         pendingRef.current = { kind: 'submitReview', at: Date.now() };
         onRequireLogin();
       } else {
-        Alert.alert('Avaliação', friendlyApiError(e));
+        // Falhou de verdade: avisa sem fechar a folha nem perder o texto.
+        setFormNote(friendlyApiError(e));
       }
     } finally {
       formBusyRef.current = false;
@@ -495,10 +537,19 @@ export function Reviews({
     setDeletingReview(true);
     try {
       // Animação e servidor em paralelo: o card encolhe já, mas só
-      // sai da lista (reload) depois da confirmação do servidor.
-      await Promise.all([wait(360), deleteReview(app.id)]);
-      await reload().catch(() => {});
+      // sai da lista depois da confirmação do servidor.
+      const [, result] = await Promise.all([
+        wait(360),
+        deleteReview(app.id),
+      ]);
+      // Some da tela já a partir da confirmação e não ressuscita se
+      // a releitura ainda vier velha (cache/KV). Sem avaliações,
+      // fica o card "Ver todas as avaliações" — sem estado vazio
+      // bugado.
+      animateLayout();
+      onDeletedReview(result.id);
       setDeletingReview(false);
+      void reload({ fresh: true }).catch(() => {});
     } catch (e) {
       setDeletingReview(false); // reabre do mesmo jeito
       Alert.alert('Avaliação', friendlyApiError(e));
@@ -913,31 +964,31 @@ export function Reviews({
         As avaliações são de quem baixou pela i3-Store e pelo site.
       </Text>
 
-      {/* Página do desenvolvedor no GitHub, discreta, nos comentários */}
-      <PressScale
-        style={styles.githubCard}
-        onPress={() => void Linking.openURL('https://github.com/i3ieel').catch(() => {})}
-        accessibilityLabel="Gabriel no GitHub — github.com/i3ieel"
-        accessibilityRole="link"
-      >
-        <View style={styles.githubBadge}>
-          <Text style={styles.githubBadgeTxt}>GH</Text>
-        </View>
-        <View style={{ flex: 1 }}>
-          <Text style={styles.githubName}>Gabriel no GitHub</Text>
-          <Text style={styles.githubLink}>github.com/i3ieel</Text>
-        </View>
-        <CircleArrow />
-      </PressScale>
-
       {!stats ? (
         <ActivityIndicator color={C.green} style={{ marginVertical: 18 }} />
       ) : stats.ratingCount === 0 ? (
-        <View style={styles.emptyCard}>
-          <Stars value={0} size={34} />
-          <Text style={styles.emptyTitle}>Ainda sem avaliações</Text>
-          <Text style={styles.emptyTxt}>Seja o primeiro a avaliar o {app.name}.</Text>
-        </View>
+        // Sem avaliações (inclusive logo depois de apagar a última):
+        // fica o card "Ver todas as avaliações", igual ao do fim do
+        // carrossel — nada de card vazio bugado. Para avaliar, as
+        // estrelas no topo da página.
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          nestedScrollEnabled
+          directionalLockEnabled
+          keyboardShouldPersistTaps="handled"
+          style={styles.carousel}
+          contentContainerStyle={styles.carouselContent}
+        >
+          <PressScale
+            onPress={openFull}
+            accessibilityLabel="Ver todas as avaliações"
+            style={[styles.seeAllCard, { width: cardW }]}
+          >
+            <CircleArrow size={46} />
+            <Text style={styles.seeAllTxt}>Ver todas as avaliações</Text>
+          </PressScale>
+        </ScrollView>
       ) : (
         <>
           <View style={styles.summary}>
@@ -991,16 +1042,6 @@ export function Reviews({
           </ScrollView>
         </>
       )}
-
-      {/* Sem avaliação própria: convite para avaliar. Com avaliação, a
-          edição fica nos três pontinhos do card e nas estrelas do topo. */}
-      {!mine ? (
-        <View style={{ alignItems: 'center' }}>
-          <PressScale style={styles.rateBtn} onPress={() => openForm()}>
-            <Text style={styles.rateBtnTxt}>Avaliar este aplicativo</Text>
-          </PressScale>
-        </View>
-      ) : null}
 
       {/* Janela completa de comentários (deslize lateral) */}
       {fullMounted ? (
@@ -1103,9 +1144,10 @@ export function Reviews({
               ) : stats.ratingCount === 0 ? (
                 <View style={styles.emptyCard}>
                   <Stars value={0} size={34} />
-                  <Text style={styles.emptyTitle}>Ainda sem avaliações</Text>
+                  <Text style={styles.emptyTitle}>Nenhuma avaliação por aqui ainda</Text>
                   <Text style={styles.emptyTxt}>
-                    Quando alguém avaliar o {app.name}, a avaliação aparece aqui.
+                    Avalie pelas estrelas no topo da página do {app.name} —
+                    quando houver avaliações, elas aparecem aqui.
                   </Text>
                 </View>
               ) : visible.length === 0 ? (
@@ -1167,6 +1209,11 @@ export function Reviews({
           style={styles.formInput}
         />
         <Text style={styles.charCountDark}>{formText.length}/500</Text>
+        {formNote ? (
+          <View style={styles.formNoteCard}>
+            <Text style={styles.formNoteTxt}>{formNote}</Text>
+          </View>
+        ) : null}
         <View style={styles.formActions}>
           <View style={{ flex: 1 }}>
             <PressScale style={styles.cancelBtn} onPress={closeForm}>
@@ -1201,18 +1248,6 @@ const makeStyles = (C: Palette, isDark: boolean) => StyleSheet.create({
   headRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
   title: { fontSize: 21, fontWeight: '700', color: C.ink },
   subtitle: { color: C.mut, fontSize: 14.5, lineHeight: 20, marginTop: 6 },
-  githubCard: {
-    flexDirection: 'row', alignItems: 'center', gap: 14, marginTop: 16,
-    backgroundColor: C.white, borderWidth: 1, borderColor: C.lineL,
-    borderRadius: 22, paddingHorizontal: 16, paddingVertical: 14,
-  },
-  githubBadge: {
-    width: 48, height: 48, borderRadius: 24, backgroundColor: C.ink,
-    alignItems: 'center', justifyContent: 'center',
-  },
-  githubBadgeTxt: { color: C.cream, fontWeight: '800', fontSize: 17 },
-  githubName: { color: C.ink, fontWeight: '700', fontSize: 16.5 },
-  githubLink: { color: C.green, fontWeight: '600', fontSize: 14.5, marginTop: 2 },
   emptyCard: {
     alignItems: 'center', backgroundColor: C.white, borderWidth: 1,
     borderColor: C.lineL, borderRadius: 22, paddingVertical: 26,
@@ -1294,12 +1329,6 @@ const makeStyles = (C: Palette, isDark: boolean) => StyleSheet.create({
     paddingVertical: 8, marginTop: 6,
   },
   sendTxt: { color: C.onAccent, fontWeight: '700' },
-  rateBtn: {
-    marginTop: 20, height: 50, borderRadius: 25, borderWidth: 1.5, borderColor: C.green,
-    alignItems: 'center', justifyContent: 'center', paddingHorizontal: 30,
-    backgroundColor: C.white,
-  },
-  rateBtnTxt: { color: C.green, fontWeight: '700', fontSize: 15.5 },
   fullRoot: {
     flex: 1, backgroundColor: C.cream, elevation: 12,
     shadowColor: '#000', shadowOpacity: 0.3, shadowRadius: 24,
@@ -1341,6 +1370,14 @@ const makeStyles = (C: Palette, isDark: boolean) => StyleSheet.create({
     padding: 14, minHeight: 104, fontSize: 15.5, color: C.ink, textAlignVertical: 'top',
   },
   charCountDark: { color: C.mut, fontSize: 12.5, marginTop: 8, textAlign: 'right' },
+  formNoteCard: {
+    backgroundColor: C.lgold, borderWidth: 1, borderColor: C.gold,
+    borderRadius: 16, paddingHorizontal: 14, paddingVertical: 12, marginTop: 12,
+  },
+  formNoteTxt: {
+    color: isDark ? C.gold : '#7a5200', fontSize: 14.5, lineHeight: 20,
+    fontWeight: '600',
+  },
   formActions: { flexDirection: 'row', gap: 12, marginTop: 16 },
   cancelBtn: {
     height: 52, borderRadius: 26, borderWidth: 1.5, borderColor: C.lineL,

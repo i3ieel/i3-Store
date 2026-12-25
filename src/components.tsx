@@ -13,7 +13,7 @@ import {
 } from 'react-native';
 import { ACTION_LABEL } from './installed';
 import { metaOf } from './meta';
-import { useTheme, type Palette } from './theme';
+import { UPDATE_GOLD, useTheme, type Palette } from './theme';
 import type { ActionKind, CatalogApp } from './types';
 
 if (Platform.OS === 'android' && UIManager.setLayoutAnimationEnabledExperimental) {
@@ -57,6 +57,41 @@ export function animateLayout() {
     update: { type: 'easeInEaseOut' },
     delete: { type: 'easeInEaseOut', property: 'opacity' },
   });
+}
+
+/**
+ * Bolinha-guia dourada de atualização da i3-Store: discreta, porém
+ * perceptível, sempre na mesma cor (UPDATE_GOLD). Quem posiciona é o
+ * pai (canto da foto, da engrenagem, do card); a borda na cor da
+ * superfície separa a bolinha de fotos e fundos. Pulso suave uma vez
+ * ao aparecer (sem piscar sem parar), respeitando "reduzir movimento".
+ */
+export function UpdateDot({ size = 13 }: { size?: number }) {
+  const { C } = useTheme();
+  const scale = useState(() => new Animated.Value(reducedMotion ? 1 : 0.4))[0];
+  useEffect(() => {
+    if (reducedMotion) return;
+    Animated.sequence([
+      Animated.spring(scale, {
+        toValue: 1.25, useNativeDriver: true, speed: 30, bounciness: 8,
+      }),
+      Animated.spring(scale, {
+        toValue: 1, useNativeDriver: true, speed: 26, bounciness: 5,
+      }),
+    ]).start();
+  }, [scale]);
+  return (
+    <Animated.View
+      pointerEvents="none"
+      accessibilityElementsHidden
+      importantForAccessibility="no-hide-descendants"
+      style={{
+        width: size, height: size, borderRadius: size / 2,
+        backgroundColor: UPDATE_GOLD, borderWidth: 2, borderColor: C.white,
+        transform: [{ scale }],
+      }}
+    />
+  );
 }
 
 /* ------------------------------------------------------------------ */

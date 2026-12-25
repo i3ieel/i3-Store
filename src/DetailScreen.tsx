@@ -1,17 +1,19 @@
 // Página do aplicativo estilo loja, no tema (claro/escuro/festivo):
 // voltar no topo (sem compartilhar no topo — ele fica no botão ao lado
-// do principal), estatísticas reais, Avaliação do app, Suporte para
-// apps (só desenvolvedor e e-mail), Sobre este app abrindo Detalhes
-// (onde ficam as novidades da versão), capturas, Notas e avaliações,
-// Segurança dos dados e, no fim, "Você também pode gostar" com os
-// outros aplicativos do catálogo. Detalhes desliza por cima e volta
-// para a mesma rolagem.
+// do principal), estatísticas reais, Avaliação do app (estrelas são o
+// caminho para avaliar), Suporte para apps expansível (desenvolvedor,
+// e-mail e o card Gabriel no GitHub dentro dele), Sobre este app
+// abrindo Detalhes (onde ficam as novidades da versão), capturas,
+// Notas e avaliações, Segurança dos dados e, no fim, "Você também
+// pode gostar": carrossel com os outros aplicativos do catálogo, sem
+// a própria i3-Store. Detalhes desliza por cima e volta para a mesma
+// rolagem.
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Animated, Dimensions, Image, Linking, Pressable, ScrollView, Share,
   StyleSheet, Text, View,
 } from 'react-native';
-import { STORE_BASE, loadCatalog, loadStats } from './api';
+import { STORE_BASE, loadCatalog, loadStats, type PostedReview } from './api';
 import {
   ActionButton, AppIcon, BackButton, CircleArrow, Expandable, PressScale,
   Stars, isReducedMotion,
@@ -22,12 +24,22 @@ import { actionFor, refreshInstalled } from './installed';
 import { metaOf } from './meta';
 import { Reviews } from './Reviews';
 import { useTheme, type Palette } from './theme';
-import type { ActionKind, AppStats, CatalogApp, InstalledInfo } from './types';
+import type {
+  ActionKind, AppStats, CatalogApp, InstalledInfo, Review, StatsReloadResult,
+} from './types';
 import { fmtDate, fmtMB, parseReleaseNotes } from './utils';
 
 const { width: SCREEN_W } = Dimensions.get('window');
 const SHOT_W = 150;
 const SHOT_GAP = 12;
+// Card de recomendação: um pouco mais fininho que na prévia aprovada
+// (~74% da tela), mostrando a bordinha do próximo no carrossel.
+const REC_W = Math.round(Math.min(252, SCREEN_W * 0.64));
+const REC_GAP = 12;
+// Janela em que a avaliação confirmada pelo POST (ou a apagada) é
+// mesclada sobre leituras ainda velhas do KV (consistência eventual
+// + cache de 60s do servidor). Depois disso, vale só o servidor.
+const PENDING_MERGE_MS = 5 * 60 * 1000;
 
 const ACTION_TITLE: Record<ActionKind, string> = {
   get: 'Obter',
@@ -149,10 +161,15 @@ export function DetailScreen({
     return () => { alive = false; };
   }, [catalogApps]);
   const allApps = catalogApps ?? localApps ?? [];
+  // Recomendações: os outros aplicativos do catálogo, crescendo com
+  // ele — mas nunca a própria i3-Store (a loja dentro da loja não faz
+  // sentido) nem o aplicativo já aberto.
   const others = useMemo(
-    () => allApps.filter((a) => a.id !== app.id),
+    () => allApps.filter((a) => a.id !== app.id && a.id !== 'i3-store'),
     [allApps, app.id],
   );
+  const [recIndex, setRecIndex] = useState(0);
+  useEffect(() => { setRecIndex(0); }, [app.id]);
   useEffect(() => {
     if (installedMap || others.length === 0) return;
     let alive = true;
@@ -163,8 +180,6 @@ export function DetailScreen({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [installedMap, others.map((a) => a.id).join(',')]);
   const installedOf = (a: CatalogApp) => (installedMap ?? localInstalled)[a.id];
-  const availableOthers = others.filter((a) => !a.soon);
-  const soonOthers = others.filter((a) => a.soon);
 
   // Entrada da página: deslize leve + fade, sem troca brusca de cor.
   // Ao trocar de aplicativo (recomendação), recomeça do topo limpo.
@@ -231,16 +246,123 @@ export function DetailScreen({
     setGallery(i);
   }, []);
 
-  const reload = useCallback(async () => {
-    try {
-      setStats(await loadStats(app.id));
-      setStatsError(false);
-    } catch {
-      setStatsError(true);
-    }
-  }, [app.id, user?.uid]);
+  /* ----- Avaliação salva de primeira (otimista confirmado) -----
+   * Causa do bug: o POST era aceito, mas a releitura única caía no
+   * cache de 60s do servidor / na consistência eventual do KV e
+   * mostrava a lista velha — parecia que não salvou. Correção: a
+   * avaliação entra na tela a partir da resposta do POST e continua
+   * mesclada sobre leituras velhas até o servidor devolvê-la (a
+   * verificação com leituras frescas fica em Reviews). O mesmo vale
+   * ao apagar: a apagada não "ressuscita" numa leitura velha. */
+  const pendingMineRef = useRef<{ review: Review; at: number } | null>(null);
+  const deletedMineRef = useRef<{ id: string; at: number } | null>(null);
+  const statsRef = useRef<AppStats | null>(null);
+  useEffect(() => { statsRef.current = stats; }, [stats]);
+
+  const recompute = useCallback((s: AppStats): AppStats => {
+    const ratingCount = s.reviews.length;
+    const ratingAvg = ratingCount
+      ? Math.round((s.reviews.reduce((sum, r) => sum + r.stars, 0) / ratingCount) * 10) / 10
+      : 0;
+    return { ...s, ratingCount, ratingAvg };
+  }, []);
+
+  const withMine = useCallback(
+    (s: AppStats, review: Review): AppStats =>
+      recompute({
+        ...s,
+        reviews: [review, ...s.reviews.filter((r) => !r.mine && r.id !== review.id)],
+      }),
+    [recompute],
+  );
+
+  const withoutMine = useCallback(
+    (s: AppStats, id: string): AppStats =>
+      recompute({ ...s, reviews: s.reviews.filter((r) => !r.mine && r.id !== id) }),
+    [recompute],
+  );
+
+  /** POST confirmou: a avaliação aparece já, sem esperar o KV. */
+  const applyConfirmedReview = useCallback(
+    (posted: PostedReview) => {
+      deletedMineRef.current = null;
+      const prev = statsRef.current;
+      const previous = prev?.reviews.find((r) => r.mine) ?? null;
+      const review: Review = {
+        id: posted.id,
+        name: posted.name,
+        photo: posted.photo,
+        stars: posted.stars,
+        text: posted.text,
+        createdAt: posted.createdAt,
+        updatedAt: posted.updatedAt,
+        edited: posted.createdAt !== posted.updatedAt,
+        mine: true,
+        // Votos/respostas existentes continuam valendo ao editar.
+        helpfulUp: previous?.helpfulUp ?? 0,
+        helpfulDown: previous?.helpfulDown ?? 0,
+        myVote: previous?.myVote ?? null,
+        replies: previous?.replies ?? [],
+      };
+      pendingMineRef.current = { review, at: Date.now() };
+      if (prev) setStats(withMine(prev, review));
+    },
+    [withMine],
+  );
+
+  /** DELETE confirmou: some já e não volta numa leitura velha. */
+  const applyDeletedReview = useCallback(
+    (id: string) => {
+      pendingMineRef.current = null;
+      deletedMineRef.current = { id, at: Date.now() };
+      setStats((prev) => (prev ? withoutMine(prev, id) : prev));
+    },
+    [withoutMine],
+  );
+
+  const reload = useCallback(
+    async (opts?: { fresh?: boolean }): Promise<StatsReloadResult> => {
+      try {
+        const raw = await loadStats(app.id, opts);
+        setStatsError(false);
+        let merged = raw;
+        const serverMine = raw.reviews.find((r) => r.mine) ?? null;
+        const pending = pendingMineRef.current;
+        let mineConfirmed = false;
+        if (pending && Date.now() - pending.at < PENDING_MERGE_MS) {
+          mineConfirmed =
+            !!serverMine &&
+            serverMine.stars === pending.review.stars &&
+            serverMine.text === pending.review.text &&
+            serverMine.updatedAt >= pending.review.updatedAt;
+          if (mineConfirmed) pendingMineRef.current = null;
+          else merged = withMine(raw, pending.review);
+        } else if (pending) {
+          pendingMineRef.current = null;
+        }
+        const deleted = deletedMineRef.current;
+        if (deleted && Date.now() - deleted.at < PENDING_MERGE_MS) {
+          if (!serverMine && !raw.reviews.some((r) => r.id === deleted.id)) {
+            deletedMineRef.current = null;
+          } else {
+            merged = withoutMine(merged, deleted.id);
+          }
+        } else if (deleted) {
+          deletedMineRef.current = null;
+        }
+        setStats(merged);
+        return { stats: merged, mineConfirmed, mineAbsent: !serverMine };
+      } catch {
+        setStatsError(true);
+        return { stats: null, mineConfirmed: false, mineAbsent: false };
+      }
+    },
+    [app.id, user?.uid, withMine, withoutMine],
+  );
 
   useEffect(() => {
+    pendingMineRef.current = null;
+    deletedMineRef.current = null;
     setStats(null);
     void reload();
   }, [reload]);
@@ -394,7 +516,7 @@ export function DetailScreen({
         {!app.soon ? (
           <View style={styles.section}>
             <Text style={styles.sectionTitle}>Avaliação do app</Text>
-            <Text style={styles.sectionSub}>Dê sua opinião</Text>
+            <Text style={styles.sectionSub}>Dê sua opinião — toque nas estrelas</Text>
             <View style={{ marginTop: 14 }}>
               <Stars
                 value={draftStars ?? mine?.stars ?? 0}
@@ -415,7 +537,9 @@ export function DetailScreen({
           </View>
         ) : null}
 
-        {/* Suporte enxuto: só desenvolvedor e e-mail de contato. */}
+        {/* Suporte para apps: desenvolvedor, e-mail e o card do GitHub
+            aqui dentro — fechou o Suporte, o card fecha junto (saiu da
+            parte dos comentários). */}
         <Expandable title="Suporte para apps">
           <Text style={styles.body}>
             Desenvolvedor: <Text style={styles.bodyStrong}>Gabriel Silva</Text>
@@ -429,11 +553,24 @@ export function DetailScreen({
             accessibilityLabel="E-mail para contato: i3iell26@gmail.com"
             style={{ marginTop: 10 }}
           >
-            <Text style={styles.body}>
-              E-mail para contato:{' '}
-              <Text style={styles.reviewLink}>i3iell26@gmail.com</Text>
-            </Text>
+            <Text style={styles.body}>E-mail para contato:</Text>
+            <Text style={styles.reviewLink}>i3iell26@gmail.com</Text>
           </Pressable>
+          <PressScale
+            style={styles.githubCard}
+            onPress={() => void Linking.openURL('https://github.com/i3ieel').catch(() => {})}
+            accessibilityLabel="Gabriel no GitHub — github.com/i3ieel"
+            accessibilityRole="link"
+          >
+            <View style={styles.githubBadge}>
+              <Text style={styles.githubBadgeTxt}>GH</Text>
+            </View>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.githubName}>Gabriel no GitHub</Text>
+              <Text style={styles.githubLink}>github.com/i3ieel</Text>
+            </View>
+            <CircleArrow />
+          </PressScale>
         </Expandable>
 
         <View style={[styles.section, { borderBottomWidth: 0, paddingBottom: 2 }]}>
@@ -494,6 +631,8 @@ export function DetailScreen({
               user={user}
               onRequireLogin={onRequireLogin}
               reload={reload}
+              onConfirmedReview={applyConfirmedReview}
+              onDeletedReview={applyDeletedReview}
               formRequest={formRequest}
               onFormClose={() => setDraftStars(null)}
               registerBack={(fn) => { reviewsBackRef.current = fn; }}
@@ -505,8 +644,10 @@ export function DetailScreen({
           <Text style={styles.body}>{meta.safety}</Text>
         </Expandable>
 
-        {/* Recomendações: cresce sozinha com o catálogo, sem repetir
-            o aplicativo aberto; "Em breve" identificado e sem ABRIR. */}
+        {/* Recomendações em carrossel: cada outro aplicativo em seu
+            card estilo loja, deslizando para o lado e mostrando a
+            bordinha do próximo. Cresce sozinha com o catálogo, sem a
+            própria i3-Store; "Em breve" identificado e sem ABRIR. */}
         {others.length > 0 ? (
           <View style={[styles.section, { borderBottomWidth: 0 }]}>
             <Text style={styles.sectionTitle}>Você também pode gostar</Text>
@@ -514,58 +655,97 @@ export function DetailScreen({
               Outros aplicativos da loja. A lista cresce sozinha conforme
               entram aplicativos novos.
             </Text>
-
-            {availableOthers.map((a) => {
-              const st = recState(a);
-              const tagline = metaOf(a.id).tagline;
-              return (
-                <PressScale
-                  key={a.id}
-                  style={styles.recCard}
-                  onPress={() => onOpenApp?.(a)}
-                  disabled={!onOpenApp}
-                  accessibilityLabel={`${a.name} — ${st.label}`}
-                >
-                  <AppIcon app={a} size={64} />
-                  <View style={{ flex: 1 }}>
-                    <Text style={styles.recName} numberOfLines={1}>{a.name}</Text>
-                    <Text style={styles.recSub} numberOfLines={1}>
-                      {tagline || a.category}
-                    </Text>
-                    <View
-                      style={[
-                        styles.recBadge,
-                        st.tone === 'on' && styles.recBadgeOn,
-                      ]}
-                    >
-                      <Text
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              nestedScrollEnabled
+              directionalLockEnabled
+              disableIntervalMomentum
+              decelerationRate="fast"
+              keyboardShouldPersistTaps="handled"
+              style={styles.recCarousel}
+              contentContainerStyle={styles.recCarouselContent}
+              snapToOffsets={others.map((_, i) => i * (REC_W + REC_GAP))}
+              onMomentumScrollEnd={(e) => {
+                const i = Math.round(
+                  e.nativeEvent.contentOffset.x / (REC_W + REC_GAP),
+                );
+                setRecIndex(Math.max(0, Math.min(others.length - 1, i)));
+              }}
+            >
+              {others.map((a) => {
+                const st = recState(a);
+                const tagline = metaOf(a.id).tagline;
+                const card = (
+                  <>
+                    <View style={styles.recHead}>
+                      <AppIcon app={a} size={56} />
+                      <View
                         style={[
-                          styles.recBadgeTxt,
-                          st.tone === 'on' && { color: C.dgreen },
+                          styles.recBadge,
+                          st.tone === 'on' && styles.recBadgeOn,
                         ]}
                       >
-                        {st.label}
-                      </Text>
-                    </View>
-                  </View>
-                  {onOpenApp ? <CircleArrow /> : null}
-                </PressScale>
-              );
-            })}
-
-            {soonOthers.length > 0 ? (
-              <View style={styles.recGrid}>
-                {soonOthers.map((a) => (
-                  <View key={a.id} style={styles.recSoonCard}>
-                    <View style={styles.recSoonHead}>
-                      <AppIcon app={a} size={52} />
-                      <View style={styles.recSoonBadge}>
-                        <Text style={styles.recSoonBadgeTxt}>EM BREVE</Text>
+                        <Text
+                          style={[
+                            styles.recBadgeTxt,
+                            st.tone === 'on' && { color: C.dgreen },
+                          ]}
+                          numberOfLines={2}
+                        >
+                          {st.label}
+                        </Text>
                       </View>
                     </View>
                     <Text style={styles.recName} numberOfLines={2}>{a.name}</Text>
                     <Text style={styles.recSub} numberOfLines={1}>{a.category}</Text>
+                    {tagline ? (
+                      <Text style={styles.recTagline} numberOfLines={2}>
+                        {tagline}
+                      </Text>
+                    ) : null}
+                    <View style={{ flex: 1 }} />
+                    {!a.soon ? (
+                      <View style={styles.recAction}>
+                        <ActionButton
+                          action={actionFor(a, installedOf(a))}
+                          small
+                          onPress={() => onAction(a)}
+                        />
+                      </View>
+                    ) : null}
+                  </>
+                );
+                return a.soon || !onOpenApp ? (
+                  <View
+                    key={a.id}
+                    style={[styles.recCard, { width: REC_W }]}
+                    accessibilityLabel={`${a.name} — ${st.label}`}
+                  >
+                    {card}
                   </View>
+                ) : (
+                  <PressScale
+                    key={a.id}
+                    style={[styles.recCard, { width: REC_W }]}
+                    onPress={() => onOpenApp(a)}
+                    accessibilityLabel={`${a.name} — ${st.label}`}
+                  >
+                    {card}
+                  </PressScale>
+                );
+              })}
+            </ScrollView>
+            {others.length > 1 ? (
+              <View style={styles.recDots}>
+                {others.map((a, i) => (
+                  <View
+                    key={a.id}
+                    style={[
+                      styles.recDot,
+                      i === recIndex && styles.recDotOn,
+                    ]}
+                  />
                 ))}
               </View>
             ) : null}
@@ -691,33 +871,48 @@ const makeStyles = (C: Palette, isDark: boolean) => StyleSheet.create({
   },
   body: { color: C.ink, fontSize: 15.5, lineHeight: 22 },
   bodyStrong: { color: C.ink, fontWeight: '700' },
-  recCard: {
-    flexDirection: 'row', alignItems: 'center', gap: 16, marginTop: 16,
+  githubCard: {
+    flexDirection: 'row', alignItems: 'center', gap: 14, marginTop: 16,
     backgroundColor: C.white, borderWidth: 1, borderColor: C.lineL,
-    borderRadius: 24, padding: 16,
+    borderRadius: 22, paddingHorizontal: 16, paddingVertical: 14,
   },
-  recName: { color: C.ink, fontSize: 18, fontWeight: '700' },
+  githubBadge: {
+    width: 48, height: 48, borderRadius: 24, backgroundColor: C.ink,
+    alignItems: 'center', justifyContent: 'center',
+  },
+  githubBadgeTxt: { color: C.cream, fontWeight: '800', fontSize: 17 },
+  githubName: { color: C.ink, fontWeight: '700', fontSize: 16.5 },
+  githubLink: { color: C.green, fontWeight: '600', fontSize: 14.5, marginTop: 2 },
+  recCarousel: { marginHorizontal: -20, marginTop: 16 },
+  recCarouselContent: {
+    gap: REC_GAP, paddingHorizontal: 20, paddingVertical: 4,
+    alignItems: 'stretch',
+  },
+  recCard: {
+    backgroundColor: C.white, borderWidth: 1, borderColor: C.lineL,
+    borderRadius: 24, padding: 16, minHeight: 212, flex: 1,
+  },
+  recHead: {
+    flexDirection: 'row', alignItems: 'flex-start',
+    justifyContent: 'space-between', gap: 8, marginBottom: 12,
+  },
+  recName: { color: C.ink, fontSize: 18, fontWeight: '700', lineHeight: 23 },
   recSub: { color: C.mut, fontSize: 14.5, marginTop: 2 },
+  recTagline: { color: C.mut, fontSize: 13.5, lineHeight: 18, marginTop: 8 },
   recBadge: {
-    alignSelf: 'flex-start', backgroundColor: C.softCircle, borderRadius: 12,
-    paddingHorizontal: 10, paddingVertical: 3, marginTop: 8,
+    flexShrink: 1, backgroundColor: C.softCircle, borderRadius: 12,
+    paddingHorizontal: 10, paddingVertical: 4, marginTop: 2,
   },
   recBadgeOn: { backgroundColor: C.greenSoft },
-  recBadgeTxt: { color: C.mut, fontSize: 12.5, fontWeight: '700' },
-  recGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 12, marginTop: 16 },
-  recSoonCard: {
-    flexGrow: 1, flexBasis: '45%', backgroundColor: C.white, borderWidth: 1,
-    borderColor: C.lineL, borderRadius: 24, padding: 16, gap: 6,
+  recBadgeTxt: { color: C.mut, fontSize: 11.5, fontWeight: '800', letterSpacing: 0.3 },
+  recAction: { alignSelf: 'flex-start', marginTop: 14 },
+  recDots: {
+    flexDirection: 'row', justifyContent: 'center', gap: 7, marginTop: 14,
   },
-  recSoonHead: {
-    flexDirection: 'row', alignItems: 'flex-start',
-    justifyContent: 'space-between', gap: 8, marginBottom: 6,
+  recDot: {
+    width: 8, height: 8, borderRadius: 4, backgroundColor: C.lineL,
   },
-  recSoonBadge: {
-    backgroundColor: C.softCircle, borderRadius: 12,
-    paddingHorizontal: 10, paddingVertical: 4,
-  },
-  recSoonBadgeTxt: { color: C.mut, fontSize: 11, fontWeight: '800', letterSpacing: 0.4 },
+  recDotOn: { width: 22, backgroundColor: C.green },
   detailsRoot: {
     position: 'absolute', top: 0, left: 0, right: 0, bottom: 0,
     backgroundColor: C.cream, elevation: 8,

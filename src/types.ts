@@ -68,3 +68,12 @@ export interface AppStats {
 }
 
 export type ActionKind = 'get' | 'update' | 'open' | 'soon' | 'unavailable';
+
+/** Resultado de reler as estatísticas (verificação pós-publicar/apagar). */
+export interface StatsReloadResult {
+  stats: AppStats | null;
+  /** O servidor já devolve a minha avaliação confirmada (mesma nota/texto). */
+  mineConfirmed: boolean;
+  /** O servidor já não devolve avaliação minha (apagada de verdade). */
+  mineAbsent: boolean;
+}

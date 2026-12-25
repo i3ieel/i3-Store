@@ -14,22 +14,42 @@ e mesmas avaliações/comentários da loja no site
   aplicativo. Sem internet, usa o último catálogo guardado e avisa que pode
   estar desatualizado.
 - **Instalado de verdade**: módulo nativo local
-  (`modules/installed-apps`, Kotlin + `PackageManager`) lê a versão
-  instalada e abre o aplicativo. O config plugin
+  (`modules/installed-apps`, Kotlin + `PackageManager`, com
+  `package.json` próprio e autolinking explícito em
+  `package.json > expo.autolinking`) lê a versão instalada e abre o
+  aplicativo — mesmo baixado fora da loja. O config plugin
   `plugins/withStoreQueries.js` declara os `<queries>` dos pacotes do
   catálogo e a permissão `REQUEST_INSTALL_PACKAGES` no manifesto.
   Botão vira **OBTER** (não instalado), **ATUALIZAR** (versão nova no
-  catálogo) ou **ABRIR** (atualizado).
+  catálogo) ou **ABRIR** (atualizado). A compilação no GitHub Actions
+  para se o módulo não resolver no autolinking ou se a classe
+  `InstalledApps` não estiver no APK (a v1.0.4 saiu sem ela); se o
+  módulo faltar numa compilação, o app registra no log e avisa em
+  Informações do app, sem fingir que detectou.
 - **Download com login**: baixa de `downloadPath` do catálogo com o token
   Firebase (1 download contado por conta, igual ao site), progresso real
   %/MB via `expo-file-system`, cancelar, e instalação pelo instalador do
   Android — que sempre pede a confirmação do usuário.
 - **Avaliações**: `/api/stats`, `/api/review`, `/api/review/reply` e
   `/api/review/vote` do servidor da loja. Uma avaliação por perfil em cada
-  aplicativo, com respostas, votos, filtros e ordenação.
+  aplicativo, com respostas, votos, filtros e ordenação. Ao publicar,
+  a avaliação entra na tela a partir da resposta do POST (otimista
+  confirmado) e o app verifica com leituras frescas
+  (`/api/stats?fresh=1`, sem o cache de 60s do servidor) até o
+  servidor devolvê-la — salva de primeira, sem depender da
+  consistência eventual do KV. Apagar idem: some já e não ressuscita
+  em leitura velha; sem avaliações fica o card "Ver todas as
+  avaliações". Avaliar é pelas estrelas no topo da página.
 - **Versão nova**: ao abrir, ao voltar e em conferência silenciosa com a
   loja aberta, compara instalado × catálogo e avisa por notificação, uma
-  vez por versão. O servidor recebe webhook do GitHub ao publicar release,
+  vez por versão. Para a própria i3-Store, a bolinha-guia dourada
+  (mesma cor em toda a trilha) aparece no canto da foto na Home, na
+  engrenagem da Conta e no card Informações do app das Configurações,
+  onde fica o botão de atualizar a loja reusando o mesmo download com
+  progresso real + instalação confirmada pelo Android; some quando
+  atualizada. Recomendações na página de cada aplicativo são um
+  carrossel dos outros aplicativos do catálogo, sem a própria
+  i3-Store. O servidor recebe webhook do GitHub ao publicar release,
   atualiza o catálogo na hora e empurra push (Expo) para os aparelhos
   registrados; o aviso local continua como rede de segurança.
 - **Personalização**: modo claro/escuro (sol/lua na Conta), temas festivos
@@ -65,11 +85,12 @@ Keystore e senhas, nunca.
 ## Estrutura
 
 - `App.tsx` — início (destaque + Em breve discreto), buscar e conta ("Seus aplicativos" expansível), navegação e orquestração.
-- `src/DetailScreen.tsx` — página clara do aplicativo + Detalhes (sobre, novidades em tópicos, dados do app).
+- `src/DetailScreen.tsx` — página do aplicativo + Detalhes (sobre, novidades em tópicos, dados do app), Suporte para apps com o card do GitHub dentro e recomendações em carrossel sem a i3-Store.
 - `src/Reviews.tsx` — notas e avaliações: resumo com barras reais, carrossel de comentários, janela completa com filtros/ordenação, respostas e votos (identidades separadas por renderização).
 - `src/DownloadSheet.tsx` — download com progresso real + instalação.
 - `src/Gallery.tsx` — capturas em tela cheia com fade/escala (deslizar, pinçar, duplo toque); toque curto detectado no fim do toque para abrir de primeira dentro do carrossel aninhado.
 - `src/api.ts` — catálogo (com cache offline), estatísticas e avaliações.
 - `src/firebase.ts` — login com Google.
-- `src/installed.ts` + `modules/installed-apps/` — detecção nativa.
+- `src/installed.ts` + `modules/installed-apps/` — detecção nativa (autolinking explícito + trava na compilação).
+- `src/Settings.tsx` — Configurações, Personalização e Informações do app (atualizar a própria loja).
 - `plugins/withStoreQueries.js` — `<queries>` + permissão de instalar.

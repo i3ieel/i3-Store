@@ -13,24 +13,18 @@ const SEEN_KEY = 'i3store-whatsnew-seen-version';
 /** Notas embutidas da versão atual (mesmo texto da release). */
 export const BUNDLED_NOTES = `## Adicionado
 
-- Modo escuro e claro para a loja inteira: na Conta, ao lado do seu card, o solzinho vira luazinha com animação e troca o modo; tocando de novo, volta.
-- Configurações pela engrenagem ao lado do card da conta, com o card de Personalização.
-- Personalização completa por classes: temas festivos (Natal, Ano Novo, Carnaval, Páscoa, Festa Junina e Halloween) e de estação (Verão, Outono, Inverno e Primavera), cada um com versão clara e escura; no Automático, a festividade da época entra sozinha e, sem festividade, entra o tema da estação do ano.
-- Plano de fundo da loja: do tema, fundos predefinidos ou uma foto da sua galeria, com intensidade do véu para continuar tudo legível.
-- Animações de tela conforme o tema (neve no Natal e no Inverno, confetes no Carnaval e na Festa Junina, pétalas na Páscoa e na Primavera, folhas no Outono e no Halloween, brilhos no Ano Novo e no Verão), com opção de desligar.
-- Recomendações de outros aplicativos no final da página de cada aplicativo, crescendo sozinhas conforme a loja ganha aplicativos novos.
-- Aviso de versão nova só no primeiro acesso, junto com o pedido de permissão das notificações; a loja se atualiza sozinha em silêncio, sem precisar puxar a tela.
+- Card "Informações do app" nas Configurações: informações da própria i3-Store (versão instalada, desenvolvedor) e a função de atualizar a loja quando houver versão nova, com download e progresso real e instalação confirmada pelo Android. Sem versão nova, mostra que você já está na versão mais recente.
+- Bolinha-guia dourada quando houver versão nova da i3-Store: no canto da sua foto na tela inicial, na engrenagem da Conta e no card Informações do app, sempre na mesma cor, guiando até o botão de atualizar. Some quando a loja estiver atualizada.
+- Recomendações "Você também pode gostar" em carrossel: cada outro aplicativo em seu próprio card, deslizando para o lado e mostrando a bordinha do próximo. A própria i3-Store não entra mais nas recomendações, e a lista cresce sozinha conforme a loja ganha aplicativos novos.
 
 ## Melhorado
 
-- Barra inferior nova e mais bonita, só com Início e Conta; a busca continua no topo da tela inicial.
-- Página do aplicativo mais limpa: saiu o card Novidades (as notas continuam em Sobre este app) e o Suporte para apps ficou só com o desenvolvedor e o e-mail de contato, com o GitHub do Gabriel na parte dos comentários.
-- Conta mais limpa: saiu o card com a versão instalada da i3-Store, que já aparece em Seus aplicativos.
-- Avaliar pelas estrelas e comentar agora funciona sempre de primeira, inclusive entrando na conta no meio do caminho.
-- Segurança dos dados expande sem sobrepor o texto.
-- Like e dislike dos comentários redesenhados, vazados e preenchidos com cor ao votar, respondendo na hora do toque.
-- Apagar um comentário agora tem animação suave: o card encolhe e some sem os outros pularem.
-- Saíram o aviso de catálogo na tela inicial e o círculo de puxar para recarregar; as versões vêm direto do GitHub e a loja confere sozinha ao abrir, ao voltar e de tempos em tempos com ela aberta.`;
+- Avaliação salva de primeira: ao publicar, ela aparece na página na hora e a loja confere no servidor até confirmar — sem precisar tentar várias vezes. Se algo falhar, o aviso aparece sem fechar a folha nem perder o texto.
+- Apagar a avaliação mantém a animação e, em vez do card vazio bugado, fica o card "Ver todas as avaliações". Com avaliação de verdade, continua como já era.
+- Detecção de aplicativo já instalado corrigida: mesmo baixado fora da loja, a i3-Store reconhece o que está no celular e mostra ABRIR ou ATUALIZAR em vez de OBTER.
+- Saiu o botão "Avaliar este aplicativo": para avaliar, são as estrelas no topo da página do aplicativo.
+- O card "Gabriel no GitHub" agora fica dentro do "Suporte para apps" expandido, junto do desenvolvedor e do e-mail — fechou o Suporte, ele fecha junto.
+- Card de Personalização nas Configurações simplificado e mais bonitinho.`;
 
 /**
  * true quando esta versão ainda não foi "vista" neste aparelho.

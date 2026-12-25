@@ -30,6 +30,19 @@ jobs:
           npx expo prebuild --platform android --clean --no-install
           grep -A4 "<queries>" android/app/src/main/AndroidManifest.xml
           grep "REQUEST_INSTALL_PACKAGES" android/app/src/main/AndroidManifest.xml
+      # Trava da detecção de instalados: a v1.0.4 saiu sem a classe
+      # InstalledApps no APK (módulo local fora do autolinking) e a
+      # loja mostrava OBTER para aplicativo já instalado. Se o módulo
+      # local não resolver, a compilação PARA aqui, sem publicar APK
+      # quebrado em silêncio.
+      - name: Verify local InstalledApps module resolves
+        run: |
+          test -f modules/installed-apps/package.json
+          test -f modules/installed-apps/expo-module.config.json
+          npx expo-modules-autolinking resolve --platform android --json > "$RUNNER_TEMP/autolinking.json"
+          grep -q '"packageName":"installed-apps"' "$RUNNER_TEMP/autolinking.json"
+          grep -q 'InstalledAppsModule' "$RUNNER_TEMP/autolinking.json"
+          echo "installed-apps resolvido pelo autolinking"
       - name: Restore signing keystore from secrets
         env:
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
@@ -71,6 +84,17 @@ jobs:
           APKSIGNER=$(ls "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -1)
           "$APKSIGNER" verify --print-certs i3-Store.apk | grep -iE "SHA-1 digest|SHA-256 digest"
           ls -lh i3-Store.apk
+      # Segunda trava, no APK pronto: a classe do módulo local precisa
+      # estar no dex. Sem ela, nada de artefato publicado.
+      - name: Verify InstalledApps class inside APK
+        run: |
+          mkdir -p "$RUNNER_TEMP/apk-dex"
+          unzip -o -q i3-Store.apk 'classes*.dex' -d "$RUNNER_TEMP/apk-dex"
+          if ! strings "$RUNNER_TEMP"/apk-dex/classes*.dex | grep -q 'InstalledApps'; then
+            echo "::error::InstalledApps ausente do APK — detecção de instalados quebraria. Compilação abortada."
+            exit 1
+          fi
+          echo "InstalledApps presente no APK"
       - name: Remove keystore
         if: always()
         run: rm -f "$RUNNER_TEMP/keystore.p12"

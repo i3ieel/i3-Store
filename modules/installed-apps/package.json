@@ -1,0 +1,1 @@
+{"author":"Gabriel Silva","description":"Módulo nativo local da i3-Store: detecta aplicativos instalados, lê a versão e abre o aplicativo (PackageManager).","keywords":["react-native","expo","installed-apps"],"license":"MIT","main":"index.ts","name":"installed-apps","peerDependencies":{"expo":"*","react":"*","react-native":"*"},"types":"index.ts","version":"1.0.1"}
