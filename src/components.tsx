@@ -1,11 +1,14 @@
 // Componentes compartilhados + padrão único de animação da i3-Store:
-// expansões suaves (altura + fade, seta girando), toque com leve escala e
-// respeito ao "reduzir movimento" do sistema. Ícones ficam parados; quem
-// anima é o painel.
+// expansões suaves (altura medida + fade, seta desenhada girando), toque
+// com leve escala, folhas subindo com fundo escurecendo aos poucos e
+// respeito ao "reduzir movimento" do sistema. Ícones são desenhados com
+// formas vetoriais (barras arredondadas giradas), nunca emoji; quem anima
+// é o painel, o ícone só acompanha a direção.
 import React, { useEffect, useRef, useState } from 'react';
 import {
-  AccessibilityInfo, ActivityIndicator, Animated, Image, LayoutAnimation,
-  Modal, Platform, Pressable, StyleSheet, Text, UIManager, View,
+  AccessibilityInfo, ActivityIndicator, Animated, Easing, Image,
+  KeyboardAvoidingView, LayoutAnimation, Modal, Platform, Pressable,
+  ScrollView, StyleSheet, Text, UIManager, View,
   type StyleProp, type ViewStyle,
 } from 'react-native';
 import { ACTION_LABEL } from './installed';
@@ -43,9 +46,9 @@ export function useReducedMotion(): boolean {
   return value;
 }
 
-const EXPAND_MS = 260;
+export const EXPAND_MS = 300;
 
-/** Um padrão só para expandir/recolher: altura suave + fade do conteúdo. */
+/** Um padrão só para mudanças de layout pontuais (altura + fade). */
 export function animateLayout() {
   if (reducedMotion) return;
   LayoutAnimation.configureNext({
@@ -56,39 +59,223 @@ export function animateLayout() {
   });
 }
 
-/** Seta que gira suave entre fechado (⌄) e aberto (⌃). */
-export function Chevron({ open, color = C.mut, size = 20 }: {
+/* ------------------------------------------------------------------ */
+/* Ícones desenhados (vetor com barras arredondadas)                   */
+/* ------------------------------------------------------------------ */
+
+/** Barra arredondada girada — tijolo dos ícones desenhados. */
+function Bar({
+  w, thick, color, rotate, x = 0, y = 0,
+}: {
+  w: number; thick: number; color: string; rotate: string; x?: number; y?: number;
+}) {
+  return (
+    <View
+      style={{
+        position: 'absolute', width: w, height: thick, borderRadius: thick / 2,
+        backgroundColor: color, left: -w / 2 + x, top: -thick / 2 + y,
+        transform: [{ rotate }],
+      }}
+    />
+  );
+}
+
+/**
+ * Chevron desenhado (⌄) que gira suave entre fechado e aberto.
+ * `direction` é para onde ele aponta fechado; aberto gira 180°.
+ */
+export function Chevron({
+  open, color = C.ink, size = 20, direction = 'down',
+}: {
   open: boolean;
   color?: string;
   size?: number;
+  direction?: 'down' | 'right' | 'left' | 'up';
 }) {
-  const rot = useRef(new Animated.Value(open ? 1 : 0)).current;
+  const rot = useState(() => new Animated.Value(open ? 1 : 0))[0];
   useEffect(() => {
     Animated.timing(rot, {
       toValue: open ? 1 : 0,
       duration: reducedMotion ? 0 : EXPAND_MS,
+      easing: Easing.inOut(Easing.cubic),
       useNativeDriver: true,
     }).start();
   }, [open, rot]);
+  const base = direction === 'down' ? 0 : direction === 'right' ? -90 : direction === 'left' ? 90 : 180;
+  const arm = size * 0.58;
+  const thick = Math.max(2.4, size * 0.14);
+  const off = size * 0.17;
   return (
-    <Animated.Text
+    <Animated.View
       style={{
-        color,
-        fontSize: size,
-        lineHeight: size + 4,
+        width: size, height: size, alignItems: 'center', justifyContent: 'center',
         transform: [{
-          rotate: rot.interpolate({ inputRange: [0, 1], outputRange: ['0deg', '180deg'] }),
+          rotate: rot.interpolate({
+            inputRange: [0, 1],
+            outputRange: [`${base}deg`, `${base + 180}deg`],
+          }),
         }],
       }}
     >
-      ⌄
-    </Animated.Text>
+      <View style={{ width: 0, height: 0 }}>
+        <Bar w={arm} thick={thick} color={color} rotate="45deg" x={-off} />
+        <Bar w={arm} thick={thick} color={color} rotate="-45deg" x={off} />
+      </View>
+    </Animated.View>
+  );
+}
+
+/** Seta desenhada com haste (→, ←, ↑, ↓). */
+export function ArrowIcon({
+  color = C.ink, size = 20, direction = 'right',
+}: {
+  color?: string;
+  size?: number;
+  direction?: 'right' | 'left' | 'up' | 'down';
+}) {
+  const base = direction === 'right' ? 0 : direction === 'down' ? 90 : direction === 'left' ? 180 : 270;
+  const thick = Math.max(2.4, size * 0.14);
+  const head = size * 0.52;
+  const headOff = size * 0.16;
+  return (
+    <View
+      style={{
+        width: size, height: size, alignItems: 'center', justifyContent: 'center',
+        transform: [{ rotate: `${base}deg` }],
+      }}
+    >
+      <View style={{ width: 0, height: 0 }}>
+        <Bar w={size * 0.92} thick={thick} color={color} rotate="0deg" x={-size * 0.02} />
+        <Bar w={head} thick={thick} color={color} rotate="45deg" x={size * 0.3} y={-headOff} />
+        <Bar w={head} thick={thick} color={color} rotate="-45deg" x={size * 0.3} y={headOff} />
+      </View>
+    </View>
+  );
+}
+
+/** X desenhado (fechar). */
+export function CloseIcon({ color = C.mut, size = 18 }: { color?: string; size?: number }) {
+  const thick = Math.max(2.4, size * 0.15);
+  return (
+    <View style={{ width: size, height: size, alignItems: 'center', justifyContent: 'center' }}>
+      <View style={{ width: 0, height: 0 }}>
+        <Bar w={size * 0.95} thick={thick} color={color} rotate="45deg" />
+        <Bar w={size * 0.95} thick={thick} color={color} rotate="-45deg" />
+      </View>
+    </View>
+  );
+}
+
+/** ✓ desenhado. */
+export function CheckIcon({ color = '#fff', size = 14 }: { color?: string; size?: number }) {
+  const thick = Math.max(2.2, size * 0.18);
+  return (
+    <View style={{ width: size, height: size, alignItems: 'center', justifyContent: 'center' }}>
+      <View style={{ width: 0, height: 0 }}>
+        <Bar w={size * 0.55} thick={thick} color={color} rotate="45deg" x={-size * 0.24} y={size * 0.1} />
+        <Bar w={size * 0.95} thick={thick} color={color} rotate="-50deg" x={size * 0.14} y={-size * 0.06} />
+      </View>
+    </View>
+  );
+}
+
+/** Menu ⋮ desenhado (três pontos). */
+export function DotsIcon({ color = C.mut, size = 20 }: { color?: string; size?: number }) {
+  const d = Math.max(3.4, size * 0.19);
+  return (
+    <View style={{ width: size, height: size, alignItems: 'center', justifyContent: 'center', gap: size * 0.16 }}>
+      {[0, 1, 2].map((i) => (
+        <View key={i} style={{ width: d, height: d, borderRadius: d / 2, backgroundColor: color }} />
+      ))}
+    </View>
+  );
+}
+
+/** Ícone de ordenação desenhado (linhas decrescentes + seta). */
+export function SortIcon({ color = C.mut, size = 18 }: { color?: string; size?: number }) {
+  const thick = Math.max(2.2, size * 0.13);
+  return (
+    <View style={{ width: size, height: size, justifyContent: 'center', gap: size * 0.22 }}>
+      {[0.95, 0.68, 0.42].map((f, i) => (
+        <View
+          key={i}
+          style={{ width: size * f, height: thick, borderRadius: thick / 2, backgroundColor: color }}
+        />
+      ))}
+    </View>
+  );
+}
+
+/**
+ * Círculo suave com seta — padrão das seções que expandem ou abrem
+ * outra janela. Aberto, o círculo ganha o verde suave da loja.
+ */
+export function CircleArrow({
+  open, direction = 'right', size = 38, dark,
+}: {
+  open?: boolean;
+  direction?: 'right' | 'down';
+  size?: number;
+  dark?: boolean;
+}) {
+  const bg = useState(() => new Animated.Value(open ? 1 : 0))[0];
+  useEffect(() => {
+    Animated.timing(bg, {
+      toValue: open ? 1 : 0,
+      duration: reducedMotion ? 0 : EXPAND_MS,
+      useNativeDriver: false,
+    }).start();
+  }, [open, bg]);
+  return (
+    <Animated.View
+      style={{
+        width: size, height: size, borderRadius: size / 2,
+        alignItems: 'center', justifyContent: 'center',
+        borderWidth: 1,
+        borderColor: dark ? C.lineD : C.lineL,
+        backgroundColor: bg.interpolate({
+          inputRange: [0, 1],
+          outputRange: [dark ? C.surf : C.softCircle, C.greenSoft],
+        }),
+      }}
+    >
+      {direction === 'down' ? (
+        <Chevron open={!!open} color={dark ? C.mutD : C.dgreen} size={size * 0.52} />
+      ) : (
+        <ArrowIcon color={dark ? C.mutD : C.dgreen} size={size * 0.52} direction="right" />
+      )}
+    </Animated.View>
+  );
+}
+
+/** Botão circular de voltar (seta desenhada). */
+export function BackButton({
+  onPress, label = 'Voltar', dark,
+}: {
+  onPress: () => void;
+  label?: string;
+  dark?: boolean;
+}) {
+  return (
+    <PressScale
+      onPress={onPress}
+      accessibilityLabel={label}
+      style={{
+        width: 40, height: 40, borderRadius: 20, alignItems: 'center',
+        justifyContent: 'center', borderWidth: 1,
+        borderColor: dark ? 'rgba(255,255,255,0.25)' : C.lineL,
+        backgroundColor: dark ? 'rgba(255,255,255,0.16)' : C.softCircle,
+      }}
+    >
+      <ArrowIcon color={dark ? '#fff' : C.dgreen} size={20} direction="left" />
+    </PressScale>
   );
 }
 
 /** Toque com leve escala/opacidade — padrão de botões e chips. */
 export function PressScale({
   children, onPress, style, disabled, accessibilityLabel, accessibilityRole,
+  accessibilityState, hitSlop,
 }: {
   children: React.ReactNode;
   onPress?: () => void;
@@ -96,8 +283,10 @@ export function PressScale({
   disabled?: boolean;
   accessibilityLabel?: string;
   accessibilityRole?: 'button' | 'tab' | 'link';
+  accessibilityState?: { disabled?: boolean; selected?: boolean; expanded?: boolean };
+  hitSlop?: number;
 }) {
-  const scale = useRef(new Animated.Value(1)).current;
+  const scale = useState(() => new Animated.Value(1))[0];
   const to = (v: number) =>
     Animated.spring(scale, {
       toValue: v, useNativeDriver: true, speed: 40, bounciness: 0,
@@ -108,9 +297,10 @@ export function PressScale({
       onPressIn={() => { if (!disabled && !reducedMotion) to(0.97); }}
       onPressOut={() => to(1)}
       disabled={disabled}
+      hitSlop={hitSlop}
       accessibilityLabel={accessibilityLabel}
       accessibilityRole={accessibilityRole ?? 'button'}
-      accessibilityState={{ disabled: !!disabled }}
+      accessibilityState={{ disabled: !!disabled, ...accessibilityState }}
     >
       <Animated.View style={[style, { transform: [{ scale }] }]}>{children}</Animated.View>
     </Pressable>
@@ -199,75 +389,163 @@ export function ActionButton({
   );
 }
 
+/* ------------------------------------------------------------------ */
+/* Estrelas com preenchimento em cascata                               */
+/* ------------------------------------------------------------------ */
+
 function StarGlyph({
-  filled, half, size, color, popDelay,
+  frac, size, color, emptyColor, index, burst,
 }: {
-  filled: boolean;
-  half: boolean;
+  /** 0..1 de preenchimento desta estrela. */
+  frac: number;
   size: number;
   color: string;
-  popDelay: number | null;
+  emptyColor: string;
+  index: number;
+  /** Pop extra ao tocar na nota que já estava escolhida. */
+  burst: number;
 }) {
-  const scale = useRef(new Animated.Value(1)).current;
+  const filled = frac > 0.5;
+  const fill = useState(() => new Animated.Value(frac))[0];
+  const scale = useState(() => new Animated.Value(1))[0];
+  const rotate = useState(() => new Animated.Value(0))[0];
   const first = useRef(true);
+  const prevFilled = useRef(filled);
+
   useEffect(() => {
-    if (first.current) { first.current = false; return; }
-    if (popDelay === null || reducedMotion) return;
+    if (first.current) {
+      first.current = false;
+      fill.setValue(frac);
+      prevFilled.current = filled;
+      return;
+    }
+    const was = prevFilled.current;
+    prevFilled.current = filled;
+    if (reducedMotion) {
+      fill.setValue(frac);
+      return;
+    }
+    // Cascata: enchendo vai da esquerda para a direita; esvaziando,
+    // da direita para a esquerda. Pop perceptível, sem salto brusco.
+    const delay = filled && !was ? index * 55 : !filled && was ? (4 - index) * 40 : 0;
     Animated.sequence([
-      Animated.delay(popDelay),
-      Animated.spring(scale, { toValue: 1.3, useNativeDriver: true, speed: 50, bounciness: 8 }),
-      Animated.spring(scale, { toValue: 1, useNativeDriver: true, speed: 30, bounciness: 4 }),
+      Animated.delay(delay),
+      Animated.parallel([
+        Animated.timing(fill, {
+          toValue: frac, duration: 180,
+          easing: Easing.out(Easing.cubic), useNativeDriver: false,
+        }),
+        ...(filled !== was
+          ? [
+              Animated.sequence([
+                Animated.spring(scale, {
+                  toValue: filled ? 1.38 : 0.82,
+                  useNativeDriver: true, speed: 55, bounciness: 9,
+                }),
+                Animated.spring(scale, {
+                  toValue: 1, useNativeDriver: true, speed: 32, bounciness: 5,
+                }),
+              ]),
+              Animated.sequence([
+                Animated.timing(rotate, {
+                  toValue: filled ? 1 : -1, duration: 140, useNativeDriver: true,
+                }),
+                Animated.timing(rotate, {
+                  toValue: 0, duration: 180, useNativeDriver: true,
+                }),
+              ]),
+            ]
+          : []),
+      ]),
     ]).start();
-  }, [filled, popDelay, scale]);
-  return (
-    <Animated.Text
+  }, [frac, filled, index, fill, scale, rotate]);
+
+  // Toque na nota já escolhida: sem mudança de preenchimento, mas com pop.
+  useEffect(() => {
+    if (!burst || reducedMotion) return;
+    Animated.sequence([
+      Animated.delay(index * 55),
+      Animated.spring(scale, { toValue: 1.32, useNativeDriver: true, speed: 55, bounciness: 9 }),
+      Animated.spring(scale, { toValue: 1, useNativeDriver: true, speed: 32, bounciness: 5 }),
+    ]).start();
+  }, [burst, index, scale]);
+
+  const glyph = (c: string, ch: string) => (
+    <Text
       style={{
-        fontSize: size, color, lineHeight: size + 6,
-        transform: [{ scale }],
+        fontSize: size, lineHeight: size + 6, color: c, textAlign: 'center',
+        width: size + 4,
       }}
     >
-      {filled ? '★' : half ? '⯪' : '☆'}
-    </Animated.Text>
+      {ch}
+    </Text>
+  );
+  return (
+    <Animated.View
+      style={{
+        width: size + 4, height: size + 6,
+        transform: [
+          { scale },
+          { rotate: rotate.interpolate({ inputRange: [-1, 1], outputRange: ['-14deg', '14deg'] }) },
+        ],
+      }}
+    >
+      <View style={{ position: 'absolute', left: 0, top: 0 }}>{glyph(emptyColor, '☆')}</View>
+      <Animated.View
+        style={{
+          position: 'absolute', left: 0, top: 0, overflow: 'hidden',
+          width: fill.interpolate({ inputRange: [0, 1], outputRange: [0, size + 4] }),
+        }}
+      >
+        {glyph(color, '★')}
+      </Animated.View>
+    </Animated.View>
   );
 }
 
 export function Stars({
-  value, size = 18, onPick, color = C.gold, spread,
+  value, size = 18, onPick, color = C.gold, emptyColor = '#d8d2bd', spread,
 }: {
   value: number;
   size?: number;
   onPick?: (n: number) => void;
   color?: string;
+  emptyColor?: string;
   /** Estrelas espalhadas pela largura (avaliação do app). */
   spread?: boolean;
 }) {
+  const [burst, setBurst] = useState(0);
   return (
     <View
       style={
         spread
-          ? { flexDirection: 'row', justifyContent: 'space-between', paddingHorizontal: 18 }
+          ? { flexDirection: 'row', justifyContent: 'space-between', paddingHorizontal: 14 }
           : { flexDirection: 'row', gap: 2 }
       }
     >
       {[1, 2, 3, 4, 5].map((n) => {
-        const filled = value >= n - 0.25;
-        const half = !filled && value >= n - 0.75;
+        const frac = Math.min(1, Math.max(0, value - (n - 1)));
         const star = (
           <StarGlyph
-            filled={filled}
-            half={half}
+            frac={frac}
             size={size}
             color={color}
-            popDelay={onPick && filled ? (n - 1) * 45 : null}
+            emptyColor={emptyColor}
+            index={n - 1}
+            burst={onPick && n <= Math.round(value) ? burst : 0}
           />
         );
         return onPick ? (
           <Pressable
             key={n}
-            onPress={() => onPick(n)}
+            onPress={() => {
+              if (n === Math.round(value)) setBurst((b) => b + 1);
+              onPick(n);
+            }}
             hitSlop={10}
             accessibilityLabel={`${n} estrela${n > 1 ? 's' : ''}`}
             accessibilityRole="button"
+            accessibilityState={{ selected: Math.round(value) === n }}
           >
             {star}
           </Pressable>
@@ -304,10 +582,99 @@ export function Avatar({ name, photo, size = 40 }: { name: string; photo?: strin
   );
 }
 
+/* ------------------------------------------------------------------ */
+/* Expansão medida (altura + fade)                                     */
+/* ------------------------------------------------------------------ */
+
+/**
+ * Painel que expande/recolhe com altura animada + fade. A altura é
+ * medida numa cópia fora do container clipado (absoluta e invisível),
+ * porque medir dentro de um container já recolhido a zero trava o
+ * painel em zero. A cópia de medição não recebe toques nem leitor de
+ * tela; quem aparece é a cópia visível dentro do clip.
+ */
+export function AnimatedCollapse({
+  open, children, style,
+}: {
+  open: boolean;
+  children: React.ReactNode;
+  style?: StyleProp<ViewStyle>;
+}) {
+  const [measured, setMeasured] = useState<number | null>(null);
+  const [rendered, setRendered] = useState(open);
+  const height = useState(() => new Animated.Value(0))[0];
+  const opacity = useState(() => new Animated.Value(open ? 1 : 0))[0];
+  const firstMeasure = useRef(true);
+
+  useEffect(() => {
+    if (open) setRendered(true);
+  }, [open]);
+
+  useEffect(() => {
+    if (measured === null) return;
+    if (firstMeasure.current) {
+      firstMeasure.current = false;
+      height.setValue(open ? measured : 0);
+      opacity.setValue(open ? 1 : 0);
+      return;
+    }
+    const anim = Animated.parallel([
+      Animated.timing(height, {
+        toValue: open ? measured : 0,
+        duration: reducedMotion ? 0 : EXPAND_MS,
+        easing: Easing.inOut(Easing.cubic),
+        useNativeDriver: false,
+      }),
+      Animated.timing(opacity, {
+        toValue: open ? 1 : 0,
+        duration: reducedMotion ? 0 : EXPAND_MS - 40,
+        easing: Easing.inOut(Easing.cubic),
+        useNativeDriver: false,
+      }),
+    ]);
+    anim.start(({ finished }) => {
+      if (finished && !open) setRendered(false);
+    });
+    return () => anim.stop();
+  }, [open, measured, height, opacity]);
+
+  return (
+    <View style={[{ position: 'relative' }, style]}>
+      {/* Cópia de medição: fora do clip, invisível e intocável. */}
+      <View
+        pointerEvents="none"
+        accessibilityElementsHidden
+        importantForAccessibility="no-hide-descendants"
+        style={{ position: 'absolute', left: 0, right: 0, top: 0, opacity: 0 }}
+        onLayout={(e) => {
+          const h = Math.ceil(e.nativeEvent.layout.height);
+          setMeasured((m) => (m === h ? m : h));
+        }}
+      >
+        {children}
+      </View>
+      {rendered ? (
+        <Animated.View style={{ height, opacity, overflow: 'hidden' }}>
+          <Animated.View
+            style={{
+              transform: [{
+                translateY: opacity.interpolate({ inputRange: [0, 1], outputRange: [-8, 0] }),
+              }],
+            }}
+          >
+            {children}
+          </Animated.View>
+        </Animated.View>
+      ) : null}
+    </View>
+  );
+}
+
 /**
  * Seção expansível clara (Suporte para apps, Segurança dos dados...):
- * título + seta em círculo, abre/recolhe com o padrão único de animação.
- * `preview` é um resumo curto visível só enquanto está fechada.
+ * título + seta desenhada em círculo suave, abre/recolhe com o padrão
+ * único (altura medida + fade). `preview` é um resumo curto visível só
+ * enquanto está fechada.
  */
 export function Expandable({
   title, children, dark, defaultOpen, preview,
@@ -322,53 +689,120 @@ export function Expandable({
   return (
     <View style={[styles.expand, dark && { borderBottomColor: C.lineD }]}>
       <Pressable
-        onPress={() => { animateLayout(); setOpen((o) => !o); }}
-        style={styles.expandHead}
+        onPress={() => setOpen((o) => !o)}
+        style={({ pressed }) => [styles.expandHead, pressed && { opacity: 0.75 }]}
         accessibilityRole="button"
         accessibilityState={{ expanded: open }}
+        accessibilityLabel={title}
       >
         <Text style={[styles.expandTitle, dark && { color: '#fff' }]}>{title}</Text>
-        <View style={[styles.circleBtn, dark && { backgroundColor: C.surf }]}>
-          <Chevron open={open} color={dark ? C.mutD : C.ink} size={18} />
-        </View>
+        <CircleArrow open={open} direction="down" dark={dark} />
       </Pressable>
-      {!open && preview ? <Text style={styles.expandPreview}>{preview}</Text> : null}
-      {open ? <View style={{ paddingBottom: 18 }}>{children}</View> : null}
+      {preview ? (
+        <AnimatedCollapse open={!open}>
+          <Text style={[styles.expandPreview, dark && { color: C.mutD }]}>{preview}</Text>
+        </AnimatedCollapse>
+      ) : null}
+      <AnimatedCollapse open={open}>
+        <View style={{ paddingBottom: 18 }}>{children}</View>
+      </AnimatedCollapse>
     </View>
   );
 }
 
-/** Seta em círculo (→) das seções que abrem outra página. */
-export function CircleArrow() {
-  return (
-    <View style={styles.circleBtn}>
-      <Text style={{ color: C.ink, fontSize: 19, fontWeight: '700', lineHeight: 23 }}>→</Text>
-    </View>
-  );
-}
+/* ------------------------------------------------------------------ */
+/* Folha inferior animada                                              */
+/* ------------------------------------------------------------------ */
 
-/** Folha inferior simples (login, filtros, avaliação...). */
+/**
+ * Folha inferior (login, avaliação, download...): sobe com fade, o
+ * fundo escurece aos poucos, sai deslizando para baixo e o teclado
+ * não cobre o conteúdo (KeyboardAvoidingView + rolagem interna).
+ * Fechar pelo fundo, pelo X ou pelo voltar do Android anima a saída
+ * antes de desmontar.
+ */
 export function Sheet({
-  visible, onClose, title, children,
+  visible, onClose, title, subtitle, children,
 }: {
   visible: boolean;
   onClose: () => void;
   title: string;
+  subtitle?: string;
   children: React.ReactNode;
 }) {
+  const [mounted, setMounted] = useState(visible);
+  const progress = useState(() => new Animated.Value(0))[0];
+
+  useEffect(() => {
+    if (visible) {
+      setMounted(true);
+      progress.setValue(reducedMotion ? 1 : 0);
+      Animated.timing(progress, {
+        toValue: 1, duration: reducedMotion ? 0 : 320,
+        easing: Easing.out(Easing.cubic), useNativeDriver: true,
+      }).start();
+    } else if (mounted) {
+      Animated.timing(progress, {
+        toValue: 0, duration: reducedMotion ? 0 : 240,
+        easing: Easing.in(Easing.cubic), useNativeDriver: true,
+      }).start(({ finished }) => { if (finished) setMounted(false); });
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [visible]);
+
+  if (!mounted) return null;
   return (
-    <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
-      <Pressable style={styles.sheetBackdrop} onPress={onClose} />
-      <View style={styles.sheet}>
-        <View style={styles.sheetHandle} />
-        <View style={styles.sheetHead}>
-          <Text style={styles.sheetTitle}>{title}</Text>
-          <Pressable onPress={onClose} hitSlop={10} accessibilityLabel="Fechar">
-            <Text style={{ fontSize: 22, color: C.mut }}>✕</Text>
-          </Pressable>
-        </View>
-        {children}
-      </View>
+    <Modal visible transparent animationType="none" onRequestClose={onClose}>
+      <KeyboardAvoidingView
+        style={{ flex: 1 }}
+        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+      >
+        <Animated.View
+          style={[
+            styles.sheetBackdrop,
+            { opacity: progress.interpolate({ inputRange: [0, 1], outputRange: [0, 1] }) },
+          ]}
+        >
+          <Pressable style={{ flex: 1 }} onPress={onClose} accessibilityLabel="Fechar" />
+        </Animated.View>
+        <Animated.View
+          style={[
+            styles.sheet,
+            {
+              opacity: progress,
+              transform: [{
+                translateY: progress.interpolate({
+                  inputRange: [0, 1], outputRange: [560, 0],
+                }),
+              }],
+            },
+          ]}
+        >
+          <View style={styles.sheetHandle} />
+          <View style={styles.sheetHead}>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.sheetTitle}>{title}</Text>
+              {subtitle ? <Text style={styles.sheetSubtitle}>{subtitle}</Text> : null}
+            </View>
+            <PressScale
+              onPress={onClose}
+              accessibilityLabel="Fechar"
+              hitSlop={8}
+              style={styles.sheetClose}
+            >
+              <CloseIcon color={C.mut} size={16} />
+            </PressScale>
+          </View>
+          <ScrollView
+            style={{ flexShrink: 1 }}
+            showsVerticalScrollIndicator={false}
+            keyboardShouldPersistTaps="handled"
+            contentContainerStyle={{ paddingBottom: 6 }}
+          >
+            {children}
+          </ScrollView>
+        </Animated.View>
+      </KeyboardAvoidingView>
     </Modal>
   );
 }
@@ -387,14 +821,16 @@ const styles = StyleSheet.create({
   },
   expandTitle: { fontSize: 20, fontWeight: '700', color: C.ink, flex: 1 },
   expandPreview: { color: C.mut, fontSize: 15, lineHeight: 21, paddingBottom: 16, marginTop: -6 },
-  circleBtn: {
-    width: 38, height: 38, borderRadius: 19, backgroundColor: '#f0ede3',
-    alignItems: 'center', justifyContent: 'center',
+  sheetBackdrop: {
+    position: 'absolute', top: 0, left: 0, right: 0, bottom: 0,
+    backgroundColor: 'rgba(6,40,30,0.48)',
   },
-  sheetBackdrop: { flex: 1, backgroundColor: 'rgba(0,0,0,0.45)' },
   sheet: {
-    backgroundColor: C.white, borderTopLeftRadius: 26, borderTopRightRadius: 26,
-    paddingHorizontal: 22, paddingBottom: 30, maxHeight: '88%',
+    marginTop: 'auto',
+    backgroundColor: C.white, borderTopLeftRadius: 28, borderTopRightRadius: 28,
+    paddingHorizontal: 22, paddingBottom: 26, maxHeight: '90%',
+    shadowColor: '#063d2e', shadowOpacity: 0.25, shadowRadius: 24,
+    shadowOffset: { width: 0, height: -6 }, elevation: 16,
   },
   sheetHandle: {
     alignSelf: 'center', width: 44, height: 5, borderRadius: 3,
@@ -402,7 +838,13 @@ const styles = StyleSheet.create({
   },
   sheetHead: {
     flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
-    paddingVertical: 14,
+    paddingVertical: 14, gap: 12,
   },
-  sheetTitle: { fontSize: 20, fontWeight: '700', color: C.ink },
+  sheetTitle: { fontSize: 21, fontWeight: '800', color: C.ink },
+  sheetSubtitle: { color: C.mut, fontSize: 14, marginTop: 2 },
+  sheetClose: {
+    width: 36, height: 36, borderRadius: 18, backgroundColor: C.softCircle,
+    borderWidth: 1, borderColor: C.lineL,
+    alignItems: 'center', justifyContent: 'center',
+  },
 });

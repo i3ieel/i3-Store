@@ -1,5 +1,19 @@
 # Novidades da i3-Store
 
+## 1.0.2
+
+### Adicionado
+
+- Comentários em carrossel na página do aplicativo: cards que rolam para o lado espiando o próximo, com foto, nome, menu de opções, estrelas, data, selo de Hoje/Ontem/Anteontem/Há X dias e voto útil com polegar.
+- Janela completa de comentários ("Ver todas as avaliações" ou a seta de "Notas e avaliações"): filtros Todos, Positivas, Críticas e por estrela, ordenação por mais relevantes, recentes ou antigos, e voto Sim/Não em cada comentário.
+
+### Melhorado
+
+- Avaliar pelas estrelas agora anima o preenchimento em cascata antes de abrir o card de avaliação, que ficou mais bonito: estrelas grandes, rótulo da nota (Péssimo a Ótimo), contador de caracteres e entrada e saída suaves sem o teclado cobrir o conteúdo. Fechar sem salvar reverte as estrelas.
+- Setas de expandir, recolher e abrir janela redesenhadas em toda a página do aplicativo, com animações suaves nas seções expansíveis (Suporte para apps, Segurança dos dados e Seus aplicativos na Conta) e nas janelas abertas (Detalhes e comentários).
+- Capturas de tela abrem no primeiro toque (antes o toque era consumido pelo carrossel e só o segundo abria), com animação suave ao abrir e fechar a galeria.
+- Barras de notas enchendo até o valor real e animações num padrão só, respeitando o "reduzir movimento" do celular.
+
 ## 1.0.1
 
 ### Adicionado

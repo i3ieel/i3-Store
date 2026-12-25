@@ -30,7 +30,7 @@ export function DownloadSheet({
   const cancelledRef = useRef(false);
   const lastShownRef = useRef(-1);
   // Barra suave entre os valores REAIS de bytes (nunca inventa progresso).
-  const barAnim = useRef(new Animated.Value(0)).current;
+  const barAnim = useState(() => new Animated.Value(0))[0];
 
   useEffect(() => {
     if (!app) return;

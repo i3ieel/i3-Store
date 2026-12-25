@@ -1,14 +1,21 @@
-// Galeria de capturas em tela cheia: deslizar entre imagens, pinçar para
-// ampliar e duplo toque para alternar o zoom.
-import React, { useEffect, useRef, useState } from 'react';
+// Galeria de capturas em tela cheia: abre com fade + leve escala, fecha
+// suave, deslizar entre imagens, pinçar para ampliar e duplo toque para
+// alternar o zoom.
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  Dimensions, Image, Modal, Pressable, ScrollView, StyleSheet, Text, View,
+  Animated, Easing, Image, Modal, ScrollView, StyleSheet, Text, View,
+  useWindowDimensions,
   type ImageSourcePropType, type NativeSyntheticEvent, type NativeScrollEvent,
 } from 'react-native';
+import { CloseIcon, PressScale, isReducedMotion } from './components';
 
-const { width: W, height: H } = Dimensions.get('window');
-
-function ZoomPage({ source }: { source: ImageSourcePropType }) {
+function ZoomPage({
+  source, width, height,
+}: {
+  source: ImageSourcePropType;
+  width: number;
+  height: number;
+}) {
   const [scale, setScale] = useState(1);
   const pinch = useRef<{ dist: number; base: number } | null>(null);
   const lastTap = useRef(0);
@@ -18,7 +25,7 @@ function ZoomPage({ source }: { source: ImageSourcePropType }) {
 
   return (
     <View
-      style={{ width: W, height: H, alignItems: 'center', justifyContent: 'center' }}
+      style={{ width, height, alignItems: 'center', justifyContent: 'center' }}
       onTouchStart={(e) => {
         const t = e.nativeEvent.touches;
         if (t.length === 2) pinch.current = { dist: dist(t), base: scale };
@@ -46,7 +53,7 @@ function ZoomPage({ source }: { source: ImageSourcePropType }) {
       <Image
         source={source}
         resizeMode="contain"
-        style={{ width: W, height: H * 0.92, transform: [{ scale }] }}
+        style={{ width, height: height * 0.92, transform: [{ scale }] }}
       />
     </View>
   );
@@ -59,15 +66,63 @@ export function Gallery({
   index: number | null;
   onClose: () => void;
 }) {
+  const { width: W, height: H } = useWindowDimensions();
   const [page, setPage] = useState(0);
+  const [mounted, setMounted] = useState(false);
+  const progress = useState(() => new Animated.Value(0))[0];
+  // RN 0.88: o ref do ScrollView expõe scrollTo via ScrollViewInstance.
+  const scrollRef = useRef<any>(null);
+  const closingRef = useRef(false);
+
+  // Entrada: fade + leve escala (a foto "cresce" até a tela cheia).
   useEffect(() => {
-    if (index !== null) setPage(index);
-  }, [index]);
-  if (index === null) return null;
+    if (index === null) return;
+    closingRef.current = false;
+    setPage(index);
+    setMounted(true);
+    progress.setValue(isReducedMotion() ? 1 : 0);
+    Animated.timing(progress, {
+      toValue: 1, duration: isReducedMotion() ? 0 : 300,
+      easing: Easing.out(Easing.cubic), useNativeDriver: true,
+    }).start();
+    // Garante a página tocada mesmo se o contentOffset inicial falhar.
+    const t = setTimeout(() => {
+      scrollRef.current?.scrollTo({ x: index * W, y: 0, animated: false });
+    }, 0);
+    return () => clearTimeout(t);
+  }, [index, progress, W]);
+
+  // Saída suave antes de avisar o pai (que desmonta a galeria).
+  const close = useCallback(() => {
+    if (closingRef.current) return;
+    closingRef.current = true;
+    Animated.timing(progress, {
+      toValue: 0, duration: isReducedMotion() ? 0 : 230,
+      easing: Easing.in(Easing.cubic), useNativeDriver: true,
+    }).start(({ finished }) => {
+      if (finished) {
+        setMounted(false);
+        onClose();
+      }
+    });
+  }, [onClose, progress]);
+
+  if (index === null || !mounted) return null;
   return (
-    <Modal visible transparent={false} animationType="fade" onRequestClose={onClose}>
-      <View style={styles.root}>
+    <Modal visible transparent animationType="none" onRequestClose={close}>
+      <Animated.View
+        style={[
+          styles.root,
+          {
+            opacity: progress,
+            transform: [{
+              scale: progress.interpolate({ inputRange: [0, 1], outputRange: [0.94, 1] }),
+            }],
+          },
+        ]}
+      >
         <ScrollView
+          ref={scrollRef}
           horizontal
           pagingEnabled
           showsHorizontalScrollIndicator={false}
@@ -77,29 +132,42 @@ export function Gallery({
           }
         >
           {images.map((src, i) => (
-            <ZoomPage key={i} source={src} />
+            <ZoomPage key={i} source={src} width={W} height={H} />
           ))}
         </ScrollView>
-        <Pressable style={styles.close} onPress={onClose} hitSlop={12} accessibilityLabel="Fechar galeria">
-          <Text style={styles.closeTxt}>✕</Text>
-        </Pressable>
+        <View style={styles.closeWrap}>
+          <PressScale
+            style={styles.close}
+            onPress={close}
+            hitSlop={12}
+            accessibilityLabel="Fechar galeria"
+          >
+            <CloseIcon color="#fff" size={18} />
+          </PressScale>
+        </View>
         <View style={styles.counter}>
           <Text style={styles.counterTxt}>
             {page + 1} de {images.length} · pinçe ou toque duas vezes para ampliar
           </Text>
         </View>
-      </View>
+      </Animated.View>
     </Modal>
   );
 }
 
 const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: '#000' },
+  closeWrap: { position: 'absolute', top: 44, right: 18 },
   close: {
-    position: 'absolute', top: 44, right: 18, width: 42, height: 42, borderRadius: 21,
-    backgroundColor: 'rgba(255,255,255,0.16)', alignItems: 'center', justifyContent: 'center',
+    width: 42, height: 42, borderRadius: 21, borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.28)',
+    backgroundColor: 'rgba(255,255,255,0.16)',
+    alignItems: 'center', justifyContent: 'center',
   },
-  closeTxt: { color: '#fff', fontSize: 20, fontWeight: '700' },
-  counter: { position: 'absolute', bottom: 34, alignSelf: 'center' },
-  counterTxt: { color: 'rgba(255,255,255,0.85)', fontSize: 13 },
+  counter: {
+    position: 'absolute', bottom: 34, alignSelf: 'center',
+    backgroundColor: 'rgba(255,255,255,0.14)', borderRadius: 16,
+    paddingHorizontal: 14, paddingVertical: 7,
+  },
+  counterTxt: { color: 'rgba(255,255,255,0.92)', fontSize: 13 },
 });

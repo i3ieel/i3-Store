@@ -60,9 +60,9 @@ Keystore e senhas, nunca.
 
 - `App.tsx` — início (destaque + Em breve discreto), buscar e conta ("Seus aplicativos" expansível), navegação e orquestração.
 - `src/DetailScreen.tsx` — página clara do aplicativo + Detalhes (sobre, novidades em tópicos, dados do app).
-- `src/Reviews.tsx` — avaliações, comentários, respostas e votos.
+- `src/Reviews.tsx` — notas e avaliações: resumo com barras reais, carrossel de comentários, janela completa com filtros/ordenação, respostas e votos (identidades separadas por renderização).
 - `src/DownloadSheet.tsx` — download com progresso real + instalação.
-- `src/Gallery.tsx` — capturas em tela cheia (deslizar, pinçar, duplo toque).
+- `src/Gallery.tsx` — capturas em tela cheia com fade/escala (deslizar, pinçar, duplo toque); toque curto detectado no fim do toque para abrir de primeira dentro do carrossel aninhado.
 - `src/api.ts` — catálogo (com cache offline), estatísticas e avaliações.
 - `src/firebase.ts` — login com Google.
 - `src/installed.ts` + `modules/installed-apps/` — detecção nativa.

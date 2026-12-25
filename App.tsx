@@ -11,7 +11,8 @@ import {
 } from 'react-native';
 import { loadCatalog } from './src/api';
 import {
-  ActionButton, AppIcon, Avatar, Chevron, Logo, PressScale, Sheet, animateLayout,
+  ActionButton, AnimatedCollapse, AppIcon, Avatar, CircleArrow, Logo,
+  PressScale, Sheet,
 } from './src/components';
 import { DetailScreen } from './src/DetailScreen';
 import { DownloadSheet } from './src/DownloadSheet';
@@ -399,11 +400,8 @@ export default function App() {
             {/* Seus aplicativos: só na Conta, card compacto que expande. */}
             <View style={styles.myAppsCard}>
               <Pressable
-                style={styles.myAppsHead}
-                onPress={() => {
-                  animateLayout();
-                  setAccountAppsOpen((o) => !o);
-                }}
+                style={({ pressed }) => [styles.myAppsHead, pressed && { opacity: 0.75 }]}
+                onPress={() => setAccountAppsOpen((o) => !o)}
                 accessibilityRole="button"
                 accessibilityState={{ expanded: accountAppsOpen }}
                 accessibilityLabel="Seus aplicativos"
@@ -420,9 +418,9 @@ export default function App() {
                       <AppIcon key={a.id} app={a} size={38} />
                     ))
                   : null}
-                <Chevron open={accountAppsOpen} />
+                <CircleArrow open={accountAppsOpen} direction="down" />
               </Pressable>
-              {accountAppsOpen ? (
+              <AnimatedCollapse open={accountAppsOpen}>
                 <View>
                   {installedMine.length === 0 ? (
                     <Text style={[styles.rowSub, { paddingVertical: 12 }]}>
@@ -469,7 +467,7 @@ export default function App() {
                     Quando sair versão nova, o botão vira ATUALIZAR.
                   </Text>
                 </View>
-              ) : null}
+              </AnimatedCollapse>
             </View>
 
             <PressScale
@@ -492,7 +490,7 @@ export default function App() {
                     : ''}
                 </Text>
               </View>
-              <Text style={styles.cardChevron}>›</Text>
+              <CircleArrow size={34} />
             </PressScale>
 
             {user ? (
@@ -501,7 +499,7 @@ export default function App() {
                   <Text style={styles.rowName}>Sair da conta</Text>
                   <Text style={styles.rowSub}>Pede confirmação antes</Text>
                 </View>
-                <Text style={styles.cardChevron}>›</Text>
+                <CircleArrow size={34} />
               </PressScale>
             ) : null}
           </>
@@ -601,7 +599,6 @@ const styles = StyleSheet.create({
     flexDirection: 'row', alignItems: 'center', gap: 14, backgroundColor: C.white,
     borderWidth: 1, borderColor: C.lineL, borderRadius: 20, padding: 16, marginTop: 14,
   },
-  cardChevron: { color: C.mut, fontSize: 26, fontWeight: '600' },
   detailOverlay: {
     position: 'absolute', top: 0, left: 0, right: 0, bottom: 0,
     backgroundColor: C.white, elevation: 6,

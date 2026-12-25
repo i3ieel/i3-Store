@@ -88,3 +88,29 @@ export function releaseSummary(notes: string | null | undefined): string | null 
   const first = blocks.find((b) => b.type !== 'heading');
   return first ? first.text : null;
 }
+
+/** Data curta dos comentários: 25/12/2026. */
+export function fmtDateShort(iso: string | null | undefined): string {
+  if (!iso) return '—';
+  const d = new Date(iso);
+  if (isNaN(d.getTime())) return '—';
+  return d.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit', year: 'numeric' });
+}
+
+/**
+ * Selo relativo do comentário (Hoje/Ontem/Anteontem/Há X dias), por dia
+ * do calendário local. Depois de 30 dias não mostra selo (null) — a data
+ * completa continua ao lado.
+ */
+export function relativeDayLabel(iso: string | null | undefined): string | null {
+  if (!iso) return null;
+  const d = new Date(iso);
+  if (isNaN(d.getTime())) return null;
+  const startOfDay = (x: Date) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
+  const days = Math.round((startOfDay(new Date()) - startOfDay(d)) / 86400000);
+  if (days <= 0) return 'Hoje';
+  if (days === 1) return 'Ontem';
+  if (days === 2) return 'Anteontem';
+  if (days <= 30) return `Há ${days} dias`;
+  return null;
+}

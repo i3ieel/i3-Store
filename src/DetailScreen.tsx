@@ -11,8 +11,8 @@ import {
 } from 'react-native';
 import { STORE_BASE, loadStats } from './api';
 import {
-  ActionButton, AppIcon, CircleArrow, Expandable, PressScale, Stars,
-  isReducedMotion,
+  ActionButton, AppIcon, BackButton, CircleArrow, Expandable, PressScale,
+  Stars, isReducedMotion,
 } from './components';
 import type { CloudUser } from './firebase';
 import { Gallery } from './Gallery';
@@ -35,6 +35,66 @@ const ACTION_TITLE: Record<ActionKind, string> = {
   unavailable: 'Indisponível',
 };
 
+/**
+ * Captura tocável do carrossel.
+ *
+ * BUG corrigido (v1.0.1): a foto não abria no primeiro toque, só no
+ * segundo. O único caminho era o onPress de um Pressable dentro de um
+ * ScrollView horizontal com snap, aninhado no ScrollView vertical da
+ * página: no Android esse toque é consumido para assentar/parar o
+ * carrossel e o responder do Pressable é cancelado — o onPress nunca
+ * dispara; no segundo toque, já assentado, abria. Não havia overlay nem
+ * estado bloqueando. Correção: detectar o toque curto e parado no
+ * onTouchEnd (que chega mesmo com o cancelamento do responder),
+ * ignorando arrastos (deslocamento ou duração grandes), manter o
+ * onPress para acessibilidade com deduplicação, e alinhar os pontos
+ * de encaixe às posições reais das fotos.
+ */
+function ShotThumb({
+  source, index, total, onOpen,
+}: {
+  source: any;
+  index: number;
+  total: number;
+  onOpen: (i: number) => void;
+}) {
+  const touch = useRef<{ x: number; y: number; t: number } | null>(null);
+  const scale = useState(() => new Animated.Value(1))[0];
+  const press = (v: number) =>
+    Animated.spring(scale, {
+      toValue: v, useNativeDriver: true, speed: 45, bounciness: 0,
+    }).start();
+  return (
+    <Pressable
+      onPress={() => onOpen(index)}
+      onTouchStart={(e) => {
+        const t = e.nativeEvent;
+        touch.current = { x: t.pageX, y: t.pageY, t: Date.now() };
+        if (!isReducedMotion()) press(0.97);
+      }}
+      onTouchEnd={(e) => {
+        press(1);
+        const start = touch.current;
+        touch.current = null;
+        if (!start) return;
+        const t = e.nativeEvent;
+        const moved = Math.hypot(t.pageX - start.x, t.pageY - start.y);
+        if (moved < 14 && Date.now() - start.t < 600) onOpen(index);
+      }}
+      onTouchCancel={() => {
+        touch.current = null;
+        press(1);
+      }}
+      accessibilityRole="button"
+      accessibilityLabel={`Captura de tela ${index + 1} de ${total}`}
+    >
+      <Animated.View style={{ transform: [{ scale }] }}>
+        <Image source={source} style={styles.shot} resizeMode="cover" />
+      </Animated.View>
+    </Pressable>
+  );
+}
+
 export function DetailScreen({
   app, installed, user, onBack, onAction, onRequireLogin, onSearchChip,
   registerBack,
@@ -56,11 +116,17 @@ export function DetailScreen({
   const [gallery, setGallery] = useState<number | null>(null);
   const [formRequest, setFormRequest] = useState<{ stars: number | null; nonce: number } | null>(null);
   const [detailsOpen, setDetailsOpen] = useState(false);
+  // Estrelas do topo em rascunho: animam em cascata ao tocar e só viram
+  // nota ao salvar no card; fechar/cancelar sem salvar reverte.
+  const [draftStars, setDraftStars] = useState<number | null>(null);
+  const draftTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const lastGalleryOpen = useRef(0);
+  const reviewsBackRef = useRef<(() => boolean) | null>(null);
   const action = actionFor(app, installed);
   const mine = stats?.reviews.find((r) => r.mine) ?? null;
 
   // Entrada da página: deslize leve + fade, sem troca brusca de cor.
-  const enter = useRef(new Animated.Value(0)).current;
+  const enter = useState(() => new Animated.Value(0))[0];
   useEffect(() => {
     Animated.timing(enter, {
       toValue: 1,
@@ -71,7 +137,7 @@ export function DetailScreen({
 
   // Detalhes: deslize lateral por cima (a página continua montada atrás,
   // então a rolagem é a mesma ao voltar).
-  const detailsX = useRef(new Animated.Value(SCREEN_W)).current;
+  const detailsX = useState(() => new Animated.Value(SCREEN_W))[0];
   const detailsOpenRef = useRef(false);
   const openDetails = useCallback(() => {
     detailsOpenRef.current = true;
@@ -88,15 +154,42 @@ export function DetailScreen({
     }).start(({ finished }) => { if (finished) setDetailsOpen(false); });
   }, [detailsX]);
 
-  // Voltar do Android fecha Detalhes antes da página (galeria/filtros/
-  // resenha são Modals e já fecham só a camada deles).
+  // Voltar do Android fecha a camada de cima antes da página: Detalhes
+  // ou a janela completa de comentários (galeria e folhas são Modals e
+  // já fecham só a camada deles).
   useEffect(() => {
     registerBack?.(() => {
       if (detailsOpenRef.current) { closeDetails(); return true; }
+      if (reviewsBackRef.current?.()) return true;
       return false;
     });
     return () => registerBack?.(null);
   }, [registerBack, closeDetails]);
+
+  useEffect(
+    () => () => {
+      if (draftTimer.current) clearTimeout(draftTimer.current);
+    },
+    [],
+  );
+
+  // Toque numa estrela: cascata visível primeiro, card abre em seguida.
+  const pickStars = useCallback((n: number) => {
+    setDraftStars(n);
+    if (draftTimer.current) clearTimeout(draftTimer.current);
+    draftTimer.current = setTimeout(
+      () => setFormRequest({ stars: n, nonce: Date.now() }),
+      isReducedMotion() ? 0 : 470,
+    );
+  }, []);
+
+  // Abre a galeria uma vez por toque (onTouchEnd + onPress deduplicados).
+  const openGallery = useCallback((i: number) => {
+    const now = Date.now();
+    if (now - lastGalleryOpen.current < 400) return;
+    lastGalleryOpen.current = now;
+    setGallery(i);
+  }, []);
 
   const reload = useCallback(async () => {
     try {
@@ -156,9 +249,7 @@ export function DetailScreen({
       <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
         {/* Só voltar no topo — sem seta de compartilhar aqui. */}
         <View style={styles.topRow}>
-          <Pressable onPress={onBack} hitSlop={12} accessibilityLabel="Voltar">
-            <Text style={styles.topIcon}>←</Text>
-          </Pressable>
+          <BackButton onPress={onBack} />
         </View>
 
         <View style={styles.head}>
@@ -246,10 +337,10 @@ export function DetailScreen({
             <Text style={styles.sectionSub}>Dê sua opinião</Text>
             <View style={{ marginTop: 14 }}>
               <Stars
-                value={mine?.stars ?? 0}
+                value={draftStars ?? mine?.stars ?? 0}
                 size={36}
                 spread
-                onPick={(n) => setFormRequest({ stars: n, nonce: Date.now() })}
+                onPick={pickStars}
               />
             </View>
             <Pressable
@@ -293,15 +384,14 @@ export function DetailScreen({
         </Expandable>
 
         <View style={[styles.section, { borderBottomWidth: 0, paddingBottom: 2 }]}>
-          <Pressable
+          <PressScale
             style={styles.sectionHead}
             onPress={openDetails}
-            accessibilityRole="button"
             accessibilityLabel="Sobre este app — ver detalhes"
           >
             <Text style={styles.sectionTitle}>Sobre este app</Text>
             <CircleArrow />
-          </Pressable>
+          </PressScale>
           {meta.tagline ? <Text style={styles.tagline}>{meta.tagline}</Text> : null}
           <View style={styles.chips}>
             {chips.map((chip) => (
@@ -321,20 +411,22 @@ export function DetailScreen({
           <ScrollView
             horizontal
             showsHorizontalScrollIndicator={false}
+            nestedScrollEnabled
+            directionalLockEnabled
+            disableIntervalMomentum
             style={styles.carousel}
             contentContainerStyle={styles.carouselContent}
-            snapToInterval={SHOT_W + SHOT_GAP}
+            snapToOffsets={meta.screenshots.map((_, i) => i * (SHOT_W + SHOT_GAP))}
             decelerationRate="fast"
           >
             {meta.screenshots.map((src, i) => (
-              <Pressable
+              <ShotThumb
                 key={i}
-                onPress={() => setGallery(i)}
-                style={({ pressed }) => ({ opacity: pressed ? 0.85 : 1 })}
-                accessibilityLabel={`Captura de tela ${i + 1} de ${meta.screenshots.length}`}
-              >
-                <Image source={src} style={styles.shot} resizeMode="cover" />
-              </Pressable>
+                source={src}
+                index={i}
+                total={meta.screenshots.length}
+                onOpen={openGallery}
+              />
             ))}
           </ScrollView>
         ) : null}
@@ -348,6 +440,8 @@ export function DetailScreen({
               onRequireLogin={onRequireLogin}
               reload={reload}
               formRequest={formRequest}
+              onFormClose={() => setDraftStars(null)}
+              registerBack={(fn) => { reviewsBackRef.current = fn; }}
             />
           </View>
         ) : null}
@@ -357,15 +451,14 @@ export function DetailScreen({
         </Expandable>
 
         <View style={styles.section}>
-          <Pressable
+          <PressScale
             style={styles.sectionHead}
             onPress={openDetails}
-            accessibilityRole="button"
             accessibilityLabel="Novidades — ver detalhes"
           >
             <Text style={styles.sectionTitle}>Novidades</Text>
             <CircleArrow />
-          </Pressable>
+          </PressScale>
           {app.version ? (
             <>
               <Text style={styles.newsVersion}>
@@ -395,9 +488,7 @@ export function DetailScreen({
         >
           <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
             <View style={styles.detailsHead}>
-              <Pressable onPress={closeDetails} hitSlop={12} accessibilityLabel="Voltar">
-                <Text style={styles.topIcon}>←</Text>
-              </Pressable>
+              <BackButton onPress={closeDetails} />
               <AppIcon app={app} size={44} />
               <View style={{ flex: 1 }}>
                 <Text style={styles.detailsName}>{app.name}</Text>
@@ -456,7 +547,6 @@ const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: C.white },
   content: { paddingHorizontal: 20, paddingTop: 48, paddingBottom: 48 },
   topRow: { flexDirection: 'row', alignItems: 'center' },
-  topIcon: { color: C.ink, fontSize: 26, fontWeight: '700', padding: 4 },
   head: { flexDirection: 'row', gap: 18, marginTop: 16, alignItems: 'center' },
   name: { color: C.ink, fontSize: 28, fontWeight: '800' },
   dev: { color: C.green, fontWeight: '600', fontSize: 16, marginTop: 4 },
@@ -497,7 +587,10 @@ const styles = StyleSheet.create({
   chipTxt: { fontSize: 14.5, fontWeight: '600', color: C.ink },
   carousel: { marginHorizontal: -20 },
   carouselContent: { gap: SHOT_GAP, paddingHorizontal: 20, paddingVertical: 18 },
-  shot: { width: SHOT_W, height: 300, borderRadius: 16, backgroundColor: C.cream },
+  shot: {
+    width: SHOT_W, height: 300, borderRadius: 16, backgroundColor: C.cream,
+    borderWidth: 1, borderColor: C.lineL,
+  },
   body: { color: '#454a45', fontSize: 15.5, lineHeight: 22 },
   newsVersion: { color: C.green, fontWeight: '700', fontSize: 15.5, marginTop: 10, marginBottom: 6 },
   detailsRoot: {
