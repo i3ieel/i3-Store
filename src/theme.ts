@@ -17,4 +17,6 @@ export const C = {
   mint: '#78dcb0',
   mintSoft: '#96dcb9',
   danger: '#b3261e',
+  creamCard: '#faf6ea',
+  softCircle: '#f0ede3',
 };

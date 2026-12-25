@@ -10,6 +10,8 @@ export interface AppMeta {
   iconBg: string;
   iconLabel: string;
   screenshots: ImageSourcePropType[];
+  /** Chip extra da página do aplicativo (além de categoria e Grátis). */
+  chip?: string;
 }
 
 export const META: Record<string, AppMeta> = {
@@ -20,6 +22,7 @@ export const META: Record<string, AppMeta> = {
     safety:
       'Login oficial com Google (Firebase). Suas anotações e configurações ficam na sua conta e só você acessa. O aplicativo não vende nem compartilha seus dados.',
     icon: require('../assets/apps/minha-escala-icon.png'),
+    chip: 'Escala de trabalho',
     iconBg: '#063d2e',
     iconLabel: 'ME',
     screenshots: [
@@ -40,6 +43,7 @@ export const META: Record<string, AppMeta> = {
     safety:
       'Login oficial com Google (Firebase), o mesmo da loja no site. O download é contado uma vez por conta. Nenhum aplicativo instala em silêncio: o Android sempre pede sua confirmação.',
     icon: require('../assets/i3-store-icon.png'),
+    chip: 'Atualizações',
     iconBg: '#063d2e',
     iconLabel: 'i3',
     screenshots: [],

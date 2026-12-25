@@ -58,8 +58,8 @@ Keystore e senhas, nunca.
 
 ## Estrutura
 
-- `App.tsx` — início/buscar/conta, navegação e orquestração.
-- `src/DetailScreen.tsx` — página escura do aplicativo.
+- `App.tsx` — início (destaque + Em breve discreto), buscar e conta ("Seus aplicativos" expansível), navegação e orquestração.
+- `src/DetailScreen.tsx` — página clara do aplicativo + Detalhes (sobre, novidades em tópicos, dados do app).
 - `src/Reviews.tsx` — avaliações, comentários, respostas e votos.
 - `src/DownloadSheet.tsx` — download com progresso real + instalação.
 - `src/Gallery.tsx` — capturas em tela cheia (deslizar, pinçar, duplo toque).

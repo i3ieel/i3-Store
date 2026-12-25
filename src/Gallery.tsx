@@ -1,6 +1,6 @@
 // Galeria de capturas em tela cheia: deslizar entre imagens, pinçar para
 // ampliar e duplo toque para alternar o zoom.
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   Dimensions, Image, Modal, Pressable, ScrollView, StyleSheet, Text, View,
   type ImageSourcePropType, type NativeSyntheticEvent, type NativeScrollEvent,
@@ -60,6 +60,9 @@ export function Gallery({
   onClose: () => void;
 }) {
   const [page, setPage] = useState(0);
+  useEffect(() => {
+    if (index !== null) setPage(index);
+  }, [index]);
   if (index === null) return null;
   return (
     <Modal visible transparent={false} animationType="fade" onRequestClose={onClose}>
@@ -82,7 +85,7 @@ export function Gallery({
         </Pressable>
         <View style={styles.counter}>
           <Text style={styles.counterTxt}>
-            {(page || index) + 1} de {images.length} · pinçe ou toque duas vezes para ampliar
+            {page + 1} de {images.length} · pinçe ou toque duas vezes para ampliar
           </Text>
         </View>
       </View>

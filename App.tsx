@@ -1,5 +1,5 @@
 // i3-Store — loja oficial dos aplicativos do Gabriel.
-// Home clara compacta (prévia aprovada), página do aplicativo escura,
+// Home clara compacta e página do aplicativo clara (prévia v2 aprovada),
 // download dentro da loja com progresso real e instalação confirmada pelo
 // Android. Versões vêm do /api/catalog (releases do GitHub), nunca fixas.
 import * as Notifications from 'expo-notifications';
@@ -10,7 +10,9 @@ import {
   ScrollView, StyleSheet, Text, TextInput, View,
 } from 'react-native';
 import { loadCatalog } from './src/api';
-import { ActionButton, AppIcon, Avatar, Logo, Sheet } from './src/components';
+import {
+  ActionButton, AppIcon, Avatar, Chevron, Logo, PressScale, Sheet, animateLayout,
+} from './src/components';
 import { DetailScreen } from './src/DetailScreen';
 import { DownloadSheet } from './src/DownloadSheet';
 import {
@@ -39,6 +41,9 @@ export default function App() {
   const [loginBusy, setLoginBusy] = useState(false);
   const [pendingDownload, setPendingDownload] = useState<CatalogApp | null>(null);
   const [downloadApp, setDownloadApp] = useState<CatalogApp | null>(null);
+  const [accountAppsOpen, setAccountAppsOpen] = useState(false);
+  // Voltar interno da página do aplicativo (Detalhes) tem prioridade.
+  const detailBackRef = useRef<(() => boolean) | null>(null);
   const catalogRef = useRef<Catalog | null>(null);
   catalogRef.current = catalog;
 
@@ -92,6 +97,7 @@ export default function App() {
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
       if (downloadApp) { setDownloadApp(null); return true; }
       if (loginOpen) { setLoginOpen(false); return true; }
+      if (detailBackRef.current?.()) return true;
       if (selectedId) { setSelectedId(null); return true; }
       if (tab !== 'home') { setTab('home'); return true; }
       return false;
@@ -160,9 +166,16 @@ export default function App() {
   const results = useMemo(() => {
     const q = norm(query);
     if (!q) return apps;
-    return apps.filter(
-      (a) => norm(a.name).includes(q) || norm(a.category).includes(q),
-    );
+    return apps.filter((a) => {
+      const meta = metaOf(a.id);
+      return (
+        norm(a.name).includes(q) ||
+        norm(a.category).includes(q) ||
+        norm(meta.chip ?? '').includes(q) ||
+        norm(meta.tagline).includes(q) ||
+        (q === 'gratis' && !a.soon)
+      );
+    });
   }, [apps, query]);
 
   const staleNote =
@@ -172,22 +185,6 @@ export default function App() {
         ? `Catálogo de ${fmtDate(catalog.generatedAt)} (cache do servidor).`
         : null;
 
-  if (selected) {
-    return (
-      <View style={{ flex: 1, backgroundColor: C.dark }}>
-        <StatusBar style="light" />
-        <DetailScreen
-          app={selected}
-          installed={installed[selected.id]}
-          user={user}
-          onBack={() => setSelectedId(null)}
-          onAction={(a) => void onAction(a)}
-          onRequireLogin={() => requireLogin()}
-        />
-        {renderSheets()}
-      </View>
-    );
-  }
 
   function renderSheets() {
     return (
@@ -224,19 +221,15 @@ export default function App() {
     );
   }
 
-  function appRow(app: CatalogApp, darkCard = false) {
+  function appRow(app: CatalogApp) {
     const info = installed[app.id];
     const action = actionFor(app, info);
     return (
-      <Pressable
-        key={app.id}
-        style={[styles.card, darkCard && styles.cardDark]}
-        onPress={() => setSelectedId(app.id)}
-      >
+      <PressScale key={app.id} style={styles.card} onPress={() => setSelectedId(app.id)}>
         <AppIcon app={app} size={60} />
         <View style={{ flex: 1 }}>
-          <Text style={[styles.rowName, darkCard && { color: '#fff' }]}>{app.name}</Text>
-          <Text style={[styles.rowSub, darkCard && { color: '#bedccf' }]}>
+          <Text style={styles.rowName}>{app.name}</Text>
+          <Text style={styles.rowSub}>
             {app.soon
               ? `${app.category} · Futuro aplicativo`
               : info?.installed
@@ -248,10 +241,12 @@ export default function App() {
                   : `${app.category} · versão ainda não publicada`}
           </Text>
         </View>
-        <ActionButton action={action} small onPress={() => void onAction(app)} dark={darkCard} />
-      </Pressable>
+        <ActionButton action={action} small onPress={() => void onAction(app)} />
+      </PressScale>
     );
   }
+
+  const installedMine = mine.filter((a) => installed[a.id]?.installed);
 
   return (
     <View style={styles.root}>
@@ -296,9 +291,6 @@ export default function App() {
                   <View style={{ flex: 1 }}>
                     <Text style={styles.featuredName}>{featured.name}</Text>
                     <Text style={styles.rowSub}>{metaOf(featured.id).tagline}</Text>
-                    {featured.version ? (
-                      <Text style={styles.rowSub}>Versão {featured.version} · {fmtDate(featured.releasedAt)}</Text>
-                    ) : null}
                   </View>
                 </Pressable>
                 <View style={styles.featuredFoot}>
@@ -321,16 +313,30 @@ export default function App() {
 
             {soon.length > 0 && (
               <>
-                <Text style={styles.sectionTitle}>Em breve · próximos aplicativos</Text>
-                {soon.map((a) => appRow(a))}
+                <Text style={styles.soonTitle}>Em breve</Text>
+                <View style={styles.soonRow}>
+                  {soon.map((a) => (
+                    <View key={a.id} style={styles.soonCard}>
+                      <View style={styles.soonHead}>
+                        <AppIcon app={a} size={44} />
+                        <View style={styles.soonBadge}>
+                          <Text style={styles.soonBadgeTxt}>EM BREVE</Text>
+                        </View>
+                      </View>
+                      <Text style={styles.soonName}>{a.name}</Text>
+                      <Text style={styles.soonCat}>{a.category}</Text>
+                    </View>
+                  ))}
+                </View>
               </>
             )}
 
-            <Text style={styles.sectionTitle}>Seus aplicativos</Text>
-            {mine.map((a) => appRow(a, true))}
-            <Text style={styles.footNote}>
-              Quando sair versão nova, o botão vira ATUALIZAR e a i3-Store avisa por notificação.
-            </Text>
+            <View style={styles.noticeCard}>
+              <Text style={styles.noticeTitle}>Avisos de versão nova</Text>
+              <Text style={styles.noticeTxt}>
+                Quando um aplicativo instalado tiver versão nova, a i3-Store avisa por notificação.
+              </Text>
+            </View>
           </>
         )}
 
@@ -368,15 +374,18 @@ export default function App() {
           <>
             <Text style={styles.pageTitle}>Conta</Text>
             {user ? (
-              <View style={styles.card}>
+              <View style={[styles.card, { marginTop: 12 }]}>
                 <Avatar name={user.displayName || 'G'} photo={user.photoURL || undefined} size={64} />
                 <View style={{ flex: 1 }}>
                   <Text style={styles.rowName}>{user.displayName || 'Sua conta'}</Text>
-                  <Text style={styles.rowSub}>{user.email || ''}</Text>
+                  <Text style={styles.rowSub}>Conta Google conectada</Text>
+                  <View style={[styles.installedPill, { alignSelf: 'flex-start', marginTop: 8 }]}>
+                    <Text style={styles.installedPillTxt}>Login ativo</Text>
+                  </View>
                 </View>
               </View>
             ) : (
-              <View style={[styles.card, { flexDirection: 'column', alignItems: 'stretch', gap: 12 }]}>
+              <View style={[styles.card, { flexDirection: 'column', alignItems: 'stretch', gap: 12, marginTop: 12 }]}>
                 <Text style={styles.rowName}>Você ainda não entrou</Text>
                 <Text style={styles.rowSub}>
                   Entre com Google para baixar aplicativos e avaliar. É a mesma conta da loja no site.
@@ -387,28 +396,113 @@ export default function App() {
               </View>
             )}
 
-            <Text style={styles.sectionTitle}>Seus aplicativos</Text>
-            {mine.map((a) => appRow(a, true))}
+            {/* Seus aplicativos: só na Conta, card compacto que expande. */}
+            <View style={styles.myAppsCard}>
+              <Pressable
+                style={styles.myAppsHead}
+                onPress={() => {
+                  animateLayout();
+                  setAccountAppsOpen((o) => !o);
+                }}
+                accessibilityRole="button"
+                accessibilityState={{ expanded: accountAppsOpen }}
+                accessibilityLabel="Seus aplicativos"
+              >
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.rowName}>Seus aplicativos</Text>
+                  <Text style={styles.rowSub}>
+                    {installedMine.length} instalado{installedMine.length === 1 ? '' : 's'}
+                    {accountAppsOpen ? '' : ' · toque para ver'}
+                  </Text>
+                </View>
+                {!accountAppsOpen
+                  ? installedMine.slice(0, 3).map((a) => (
+                      <AppIcon key={a.id} app={a} size={38} />
+                    ))
+                  : null}
+                <Chevron open={accountAppsOpen} />
+              </Pressable>
+              {accountAppsOpen ? (
+                <View>
+                  {installedMine.length === 0 ? (
+                    <Text style={[styles.rowSub, { paddingVertical: 12 }]}>
+                      Nenhum aplicativo da loja detectado neste celular ainda.
+                    </Text>
+                  ) : (
+                    installedMine.map((a) => {
+                      const info = installed[a.id];
+                      const act = actionFor(a, info);
+                      const isStore = a.id === 'i3-store';
+                      return (
+                        <View key={a.id} style={styles.myAppRow}>
+                          <Pressable
+                            style={styles.myAppMain}
+                            onPress={() => setSelectedId(a.id)}
+                            accessibilityLabel={`Ver ${a.name}`}
+                          >
+                            <AppIcon app={a} size={52} />
+                            <View style={{ flex: 1 }}>
+                              <Text style={styles.rowName}>{a.name}</Text>
+                              <Text style={styles.rowSub}>
+                                {act === 'update'
+                                  ? `Instalado · versão ${info?.versionName ?? '—'} — versão nova ${a.version} disponível`
+                                  : `Instalado · versão ${info?.versionName ?? '—'}`}
+                              </Text>
+                            </View>
+                          </Pressable>
+                          {isStore && act !== 'update' ? (
+                            <View style={styles.hereBadge}>
+                              <Text style={styles.hereBadgeTxt}>Você está aqui</Text>
+                            </View>
+                          ) : (
+                            <ActionButton
+                              action={act}
+                              small
+                              onPress={() => void onAction(a)}
+                            />
+                          )}
+                        </View>
+                      );
+                    })
+                  )}
+                  <Text style={styles.myAppsNote}>
+                    Quando sair versão nova, o botão vira ATUALIZAR.
+                  </Text>
+                </View>
+              ) : null}
+            </View>
 
-            <View style={styles.aboutCard}>
-              <Logo size={44} />
+            <PressScale
+              style={styles.aboutCard}
+              onPress={() => {
+                const store = apps.find((a) => a.id === 'i3-store');
+                if (store) setSelectedId(store.id);
+              }}
+            >
               <View style={{ flex: 1 }}>
                 <Text style={styles.rowName}>i3-Store</Text>
                 <Text style={styles.rowSub}>
                   {installed['i3-store']?.installed
                     ? `Versão instalada ${installed['i3-store'].versionName ?? '—'}`
                     : 'Loja oficial dos aplicativos do Gabriel'}
-                  {apps.find((a) => a.id === 'i3-store')?.version
+                  {apps.find((a) => a.id === 'i3-store')?.version &&
+                  apps.find((a) => a.id === 'i3-store')!.version !==
+                    installed['i3-store']?.versionName
                     ? ` · última publicada ${apps.find((a) => a.id === 'i3-store')!.version}`
                     : ''}
                 </Text>
               </View>
-            </View>
+              <Text style={styles.cardChevron}>›</Text>
+            </PressScale>
 
             {user ? (
-              <Pressable style={styles.signOutBtn} onPress={confirmSignOut}>
-                <Text style={styles.signOutTxt}>Sair da conta</Text>
-              </Pressable>
+              <PressScale style={styles.aboutCard} onPress={confirmSignOut}>
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.rowName}>Sair da conta</Text>
+                  <Text style={styles.rowSub}>Pede confirmação antes</Text>
+                </View>
+                <Text style={styles.cardChevron}>›</Text>
+              </PressScale>
             ) : null}
           </>
         )}
@@ -438,6 +532,25 @@ export default function App() {
           </Pressable>
         ))}
       </View>
+
+      {selected ? (
+        <View style={styles.detailOverlay}>
+          <DetailScreen
+            app={selected}
+            installed={installed[selected.id]}
+            user={user}
+            onBack={() => setSelectedId(null)}
+            onAction={(a) => void onAction(a)}
+            onRequireLogin={() => requireLogin()}
+            onSearchChip={(term) => {
+              setQuery(term);
+              setTab('search');
+              setSelectedId(null);
+            }}
+            registerBack={(fn) => { detailBackRef.current = fn; }}
+          />
+        </View>
+      ) : null}
 
       {renderSheets()}
     </View>
@@ -476,26 +589,61 @@ const styles = StyleSheet.create({
   },
   installedPill: { backgroundColor: C.greenSoft, borderRadius: 18, paddingHorizontal: 16, paddingVertical: 8 },
   installedPillTxt: { color: C.green, fontWeight: '700', fontSize: 13.5 },
-  sectionTitle: { fontSize: 19, fontWeight: '800', color: C.ink, marginTop: 26, marginBottom: 12 },
   pageTitle: { fontSize: 30, fontWeight: '800', color: C.ink, marginBottom: 6 },
   card: {
     flexDirection: 'row', alignItems: 'center', gap: 14, backgroundColor: C.white,
     borderWidth: 1, borderColor: C.lineL, borderRadius: 20, padding: 14, marginBottom: 12,
   },
-  cardDark: { backgroundColor: C.dgreen, borderColor: C.dgreen },
   rowName: { fontSize: 18, fontWeight: '700', color: C.ink },
   rowSub: { fontSize: 14, color: C.mut, marginTop: 2, lineHeight: 19 },
-  footNote: { color: C.mut, fontSize: 14, lineHeight: 20, marginTop: 6 },
   emptyTxt: { color: C.mut, fontSize: 15.5, textAlign: 'center', marginTop: 34, lineHeight: 22 },
   aboutCard: {
     flexDirection: 'row', alignItems: 'center', gap: 14, backgroundColor: C.white,
-    borderWidth: 1, borderColor: C.lineL, borderRadius: 20, padding: 14, marginTop: 8,
+    borderWidth: 1, borderColor: C.lineL, borderRadius: 20, padding: 16, marginTop: 14,
   },
-  signOutBtn: {
-    marginTop: 22, height: 50, borderRadius: 25, borderWidth: 1.5, borderColor: C.danger,
-    alignItems: 'center', justifyContent: 'center',
+  cardChevron: { color: C.mut, fontSize: 26, fontWeight: '600' },
+  detailOverlay: {
+    position: 'absolute', top: 0, left: 0, right: 0, bottom: 0,
+    backgroundColor: C.white, elevation: 6,
   },
-  signOutTxt: { color: C.danger, fontWeight: '700', fontSize: 16 },
+  soonTitle: { fontSize: 17, fontWeight: '700', color: C.mut, marginTop: 26, marginBottom: 12 },
+  soonRow: { flexDirection: 'row', gap: 12 },
+  soonCard: {
+    flex: 1, backgroundColor: C.white, borderWidth: 1, borderColor: C.lineL,
+    borderRadius: 20, padding: 14,
+  },
+  soonHead: {
+    flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between',
+  },
+  soonBadge: {
+    backgroundColor: '#eeece4', borderRadius: 10, paddingHorizontal: 8, paddingVertical: 3,
+  },
+  soonBadgeTxt: { color: C.mut, fontSize: 9.5, fontWeight: '800', letterSpacing: 0.4 },
+  soonName: { fontSize: 16.5, fontWeight: '700', color: '#4a4f4a', marginTop: 12 },
+  soonCat: { fontSize: 13.5, color: C.mut, marginTop: 3 },
+  noticeCard: {
+    backgroundColor: C.lgold, borderRadius: 20, padding: 18, marginTop: 22,
+  },
+  noticeTitle: { fontSize: 17, fontWeight: '800', color: '#6e4e00' },
+  noticeTxt: { color: '#6e4e00', fontSize: 14.5, lineHeight: 20, marginTop: 6 },
+  myAppsCard: {
+    backgroundColor: C.white, borderWidth: 1, borderColor: C.lineL,
+    borderRadius: 20, paddingHorizontal: 16, paddingVertical: 6, marginTop: 4,
+  },
+  myAppsHead: {
+    flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 12,
+  },
+  myAppRow: {
+    flexDirection: 'row', alignItems: 'center', gap: 12,
+    borderTopWidth: 1, borderTopColor: C.lineL, paddingVertical: 12,
+  },
+  myAppMain: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 12 },
+  myAppsNote: { color: C.mut, fontSize: 13.5, paddingVertical: 12 },
+  hereBadge: {
+    backgroundColor: C.greenSoft, borderRadius: 16,
+    paddingHorizontal: 14, paddingVertical: 8,
+  },
+  hereBadgeTxt: { color: C.green, fontWeight: '700', fontSize: 12.5 },
   bottomNav: {
     flexDirection: 'row', backgroundColor: C.white, borderTopWidth: 1, borderTopColor: C.lineL,
     paddingTop: 8, paddingBottom: 18,

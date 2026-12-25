@@ -13,3 +13,4 @@ keystore.jks
 i3-Store.apk
 /android/
 /ios/
+*.apk

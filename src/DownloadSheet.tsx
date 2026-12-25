@@ -4,9 +4,9 @@
 import * as FileSystem from 'expo-file-system/legacy';
 import * as IntentLauncher from 'expo-intent-launcher';
 import React, { useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Animated, Pressable, StyleSheet, Text, View } from 'react-native';
 import { apkDownloadUrl } from './api';
-import { AppIcon, Sheet } from './components';
+import { AppIcon, PressScale, Sheet, isReducedMotion } from './components';
 import { idToken } from './firebase';
 import { C } from './theme';
 import type { CatalogApp } from './types';
@@ -29,6 +29,8 @@ export function DownloadSheet({
   const fileUriRef = useRef<string | null>(null);
   const cancelledRef = useRef(false);
   const lastShownRef = useRef(-1);
+  // Barra suave entre os valores REAIS de bytes (nunca inventa progresso).
+  const barAnim = useRef(new Animated.Value(0)).current;
 
   useEffect(() => {
     if (!app) return;
@@ -153,8 +155,16 @@ export function DownloadSheet({
     } catch {}
   }
 
-  if (!app) return null;
   const pct = total && total > 0 ? Math.min(100, Math.floor((written / total) * 100)) : null;
+  useEffect(() => {
+    Animated.timing(barAnim, {
+      toValue: pct ?? 0,
+      duration: isReducedMotion() ? 0 : 220,
+      useNativeDriver: false,
+    }).start();
+  }, [pct, barAnim]);
+
+  if (!app) return null;
 
   return (
     <Sheet visible onClose={stage === 'downloading' ? () => void cancel().then(onClose) : onClose} title="Baixar aplicativo">
@@ -183,7 +193,17 @@ export function DownloadSheet({
             <Text style={styles.pct}>{pct !== null ? `${pct}%` : '…'}</Text>
           </View>
           <View style={styles.barTrack}>
-            <View style={[styles.barFill, { width: `${pct ?? 0}%` }]} />
+            <Animated.View
+              style={[
+                styles.barFill,
+                {
+                  width: barAnim.interpolate({
+                    inputRange: [0, 100],
+                    outputRange: ['0%', '100%'],
+                  }),
+                },
+              ]}
+            />
           </View>
           <Text style={styles.hint}>O progresso segue o download real, sem número inventado.</Text>
         </>
@@ -193,25 +213,29 @@ export function DownloadSheet({
       {stage === 'cancelled' ? <Text style={styles.hint}>Download cancelado. Nada foi instalado.</Text> : null}
 
       <View style={styles.actions}>
-        {stage === 'downloading' ? (
-          <Pressable style={styles.btnOutline} onPress={() => void cancel()}>
-            <Text style={styles.btnOutlineTxt}>Cancelar</Text>
-          </Pressable>
-        ) : (
-          <Pressable style={styles.btnOutline} onPress={onClose}>
-            <Text style={styles.btnOutlineTxt}>Fechar</Text>
-          </Pressable>
-        )}
-        <Pressable
-          style={[styles.btnMain, stage !== 'ready' && styles.btnDisabled]}
-          onPress={stage === 'ready' ? () => void install() : undefined}
-        >
-          {stage === 'installing' ? (
-            <ActivityIndicator color="#fff" />
-          ) : (
-            <Text style={styles.btnMainTxt}>Instalar</Text>
-          )}
-        </Pressable>
+        <View style={{ flex: 1 }}>
+          <PressScale
+            style={styles.btnOutline}
+            onPress={stage === 'downloading' ? () => void cancel() : onClose}
+          >
+            <Text style={styles.btnOutlineTxt}>
+              {stage === 'downloading' ? 'Cancelar' : 'Fechar'}
+            </Text>
+          </PressScale>
+        </View>
+        <View style={{ flex: 1 }}>
+          <PressScale
+            style={[styles.btnMain, stage !== 'ready' && styles.btnDisabled]}
+            onPress={() => void install()}
+            disabled={stage !== 'ready'}
+          >
+            {stage === 'installing' ? (
+              <ActivityIndicator color="#fff" />
+            ) : (
+              <Text style={styles.btnMainTxt}>Instalar</Text>
+            )}
+          </PressScale>
+        </View>
       </View>
 
       {error && stage === 'ready' ? (
@@ -242,12 +266,12 @@ const styles = StyleSheet.create({
   error: { fontSize: 14.5, color: C.danger, marginTop: 12, lineHeight: 20 },
   actions: { flexDirection: 'row', gap: 12, marginTop: 20 },
   btnOutline: {
-    flex: 1, height: 50, borderRadius: 25, borderWidth: 1.5, borderColor: C.mut,
+    height: 50, borderRadius: 25, borderWidth: 1.5, borderColor: C.mut,
     alignItems: 'center', justifyContent: 'center',
   },
   btnOutlineTxt: { fontSize: 16, fontWeight: '600', color: C.ink },
   btnMain: {
-    flex: 1, height: 50, borderRadius: 25, backgroundColor: C.green,
+    height: 50, borderRadius: 25, backgroundColor: C.green,
     alignItems: 'center', justifyContent: 'center',
   },
   btnDisabled: { backgroundColor: '#cdcdc6' },

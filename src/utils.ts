@@ -36,3 +36,55 @@ export function cmpVersion(a: string, b: string): number {
 
 export const norm = (s: string) =>
   s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
+
+/** Limpa marcação Markdown simples de uma linha (negrito, links, código). */
+function cleanMd(s: string): string {
+  return s
+    .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
+    .replace(/\*\*([^*]+)\*\*/g, '$1')
+    .replace(/__([^_]+)__/g, '$1')
+    .replace(/`([^`]+)`/g, '$1')
+    .replace(/\*([^*]+)\*/g, '$1')
+    .trim();
+}
+
+export interface NoteBlock {
+  type: 'heading' | 'bullet' | 'text';
+  text: string;
+}
+
+/**
+ * Novidades da release (Markdown do GitHub) em tópicos limpos:
+ * "## Adicionado" vira subtítulo, "- item" vira tópico com ponto,
+ * nunca aparece marcação crua na tela.
+ */
+export function parseReleaseNotes(notes: string | null | undefined): NoteBlock[] {
+  if (!notes?.trim()) return [];
+  const blocks: NoteBlock[] = [];
+  for (const raw of notes.split(/\r?\n/)) {
+    const line = raw.trim();
+    if (!line || /^[-*_]{3,}$/.test(line)) continue;
+    const heading = line.match(/^#{1,6}\s+(.*)$/);
+    if (heading) {
+      const text = cleanMd(heading[1]);
+      if (text) blocks.push({ type: 'heading', text });
+      continue;
+    }
+    const bullet = line.match(/^(?:[-*•]|\d+[.)])\s+(.*)$/);
+    if (bullet) {
+      const text = cleanMd(bullet[1]);
+      if (text) blocks.push({ type: 'bullet', text });
+      continue;
+    }
+    const text = cleanMd(line.replace(/^>\s*/, ''));
+    if (text) blocks.push({ type: 'text', text });
+  }
+  return blocks;
+}
+
+/** Resumo curto das novidades: primeiro tópico/parágrafo real das notas. */
+export function releaseSummary(notes: string | null | undefined): string | null {
+  const blocks = parseReleaseNotes(notes);
+  const first = blocks.find((b) => b.type !== 'heading');
+  return first ? first.text : null;
+}

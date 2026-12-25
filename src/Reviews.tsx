@@ -1,13 +1,13 @@
 // Notas e avaliações + comentários com respostas e votos (mesmos dados do
 // site). Uma avaliação por perfil em cada aplicativo, editável.
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator, Alert, Pressable, StyleSheet, Text, TextInput, View,
 } from 'react-native';
 import {
   deleteReply, deleteReview, friendlyApiError, postReply, postReview, postVote,
 } from './api';
-import { Avatar, Sheet, Stars } from './components';
+import { Avatar, CircleArrow, PressScale, Sheet, Stars, animateLayout } from './components';
 import type { CloudUser } from './firebase';
 import { C } from './theme';
 import type { AppStats, CatalogApp, Review } from './types';
@@ -17,13 +17,15 @@ type Filter = 'all' | 'positive' | 'negative' | 1 | 2 | 3 | 4 | 5;
 type Sort = 'relevant' | 'recent' | 'oldest';
 
 export function Reviews({
-  app, stats, user, onRequireLogin, reload,
+  app, stats, user, onRequireLogin, reload, formRequest,
 }: {
   app: CatalogApp;
   stats: AppStats | null;
   user: CloudUser | null;
   onRequireLogin: () => void;
   reload: () => Promise<void>;
+  /** Pedido vindo das estrelas/"Escreva uma resenha" do topo da página. */
+  formRequest?: { stars: number | null; nonce: number } | null;
 }) {
   const [filter, setFilter] = useState<Filter>('all');
   const [sort, setSort] = useState<Sort>('relevant');
@@ -61,12 +63,21 @@ export function Reviews({
     return list;
   }, [reviews, filter, sort]);
 
-  function openForm() {
+  function openForm(presetStars?: number | null) {
     if (!user) return onRequireLogin();
-    setFormStars(mine?.stars ?? 5);
+    setFormStars(presetStars ?? mine?.stars ?? 5);
     setFormText(mine?.text ?? '');
     setFormOpen(true);
   }
+
+  // Estrelas do topo / "Escreva uma resenha": abre o mesmo formulário.
+  const lastNonce = useRef(0);
+  useEffect(() => {
+    if (!formRequest || formRequest.nonce === lastNonce.current) return;
+    lastNonce.current = formRequest.nonce;
+    openForm(formRequest.stars);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [formRequest?.nonce]);
 
   async function submitReview() {
     setBusy(true);
@@ -156,19 +167,35 @@ export function Reviews({
 
   return (
     <View>
-      <View style={styles.headRow}>
+      <Pressable
+        style={styles.headRow}
+        onPress={() => setFiltersOpen(true)}
+        accessibilityRole="button"
+        accessibilityLabel="Filtrar avaliações"
+      >
         <Text style={styles.title}>Notas e avaliações</Text>
+        <CircleArrow />
+      </Pressable>
+      <Text style={styles.subtitle}>
+        As avaliações são de quem baixou pela i3-Store e pelo site.
+      </Text>
+      {stats && stats.ratingCount > 0 ? (
         <Pressable onPress={() => setFiltersOpen(true)} hitSlop={8}>
-          <Text style={styles.filterLink}>Filtrar · {filterLabel}</Text>
+          <Text style={styles.filterLink}>
+            Filtrar · {filterLabel} · {sortLabel}
+          </Text>
         </Pressable>
-      </View>
+      ) : null}
 
       {!stats ? (
-        <ActivityIndicator color={C.mint} style={{ marginVertical: 18 }} />
+        <ActivityIndicator color={C.green} style={{ marginVertical: 18 }} />
       ) : stats.ratingCount === 0 ? (
-        <View style={styles.empty}>
-          <Stars value={0} size={30} />
-          <Text style={styles.emptyTxt}>Ainda sem avaliações. Seja o primeiro a avaliar.</Text>
+        <View style={styles.emptyCard}>
+          <Stars value={0} size={34} />
+          <Text style={styles.emptyTitle}>Ainda sem avaliações</Text>
+          <Text style={styles.emptyTxt}>
+            Seja o primeiro a avaliar o {app.name}.
+          </Text>
         </View>
       ) : (
         <View style={styles.summary}>
@@ -197,9 +224,11 @@ export function Reviews({
         </View>
       )}
 
-      <Pressable style={styles.rateBtn} onPress={openForm}>
-        <Text style={styles.rateBtnTxt}>{mine ? 'Editar sua avaliação' : 'Avaliar este aplicativo'}</Text>
-      </Pressable>
+      <View style={{ alignItems: 'center' }}>
+        <PressScale style={styles.rateBtn} onPress={() => openForm()}>
+          <Text style={styles.rateBtnTxt}>{mine ? 'Editar sua avaliação' : 'Avaliar este aplicativo'}</Text>
+        </PressScale>
+      </View>
       {mine ? (
         <Text style={styles.mineHint}>
           Sua avaliação: {mine.stars} estrela{mine.stars > 1 ? 's' : ''}
@@ -242,6 +271,7 @@ export function Reviews({
             <Pressable
               onPress={() => {
                 if (!user) return onRequireLogin();
+                animateLayout();
                 setReplyTo(replyTo === r.id ? null : r.id);
                 setEditReplyId(null);
                 setReplyText('');
@@ -253,7 +283,7 @@ export function Reviews({
           </View>
 
           {r.replies.length > 0 ? (
-            <Pressable onPress={() => setExpanded((x) => ({ ...x, [r.id]: !x[r.id] }))} hitSlop={6}>
+            <Pressable onPress={() => { animateLayout(); setExpanded((x) => ({ ...x, [r.id]: !x[r.id] })); }} hitSlop={6}>
               <Text style={styles.replyLink}>
                 {expanded[r.id] ? 'Ocultar' : 'Ver'} {r.replies.length} resposta{r.replies.length > 1 ? 's' : ''}
               </Text>
@@ -283,7 +313,7 @@ export function Reviews({
                         <Text style={styles.replyLink}>Editar</Text>
                       </Pressable>
                       <Pressable onPress={() => confirmDeleteReply(rp.id)} hitSlop={6}>
-                        <Text style={[styles.replyLink, { color: '#ff9d94' }]}>Apagar</Text>
+                        <Text style={[styles.replyLink, { color: C.danger }]}>Apagar</Text>
                       </Pressable>
                     </View>
                   ) : null}
@@ -297,7 +327,7 @@ export function Reviews({
                 value={replyText}
                 onChangeText={(t) => setReplyText(t.slice(0, 500))}
                 placeholder={editReplyId ? 'Editar seu comentário…' : 'Escreva uma resposta…'}
-                placeholderTextColor={C.mutD}
+                placeholderTextColor={C.mut}
                 multiline
                 style={styles.input}
               />
@@ -325,7 +355,7 @@ export function Reviews({
         <Text style={styles.sheetLabel}>Mostrar</Text>
         <View style={styles.chips}>
           {(['all', 'positive', 'negative', 5, 4, 3, 2, 1] as Filter[]).map((f) => (
-            <Pressable
+            <PressScale
               key={String(f)}
               style={[styles.chip, filter === f && styles.chipOn]}
               onPress={() => setFilter(f)}
@@ -333,13 +363,13 @@ export function Reviews({
               <Text style={[styles.chipTxt, filter === f && { color: '#fff' }]}>
                 {f === 'all' ? 'Todos' : f === 'positive' ? 'Positivos' : f === 'negative' ? 'Negativos' : `${f} ★`}
               </Text>
-            </Pressable>
+            </PressScale>
           ))}
         </View>
         <Text style={styles.sheetLabel}>Ordenar por</Text>
         <View style={styles.chips}>
           {(['relevant', 'recent', 'oldest'] as Sort[]).map((s) => (
-            <Pressable
+            <PressScale
               key={s}
               style={[styles.chip, sort === s && styles.chipOn]}
               onPress={() => setSort(s)}
@@ -347,7 +377,7 @@ export function Reviews({
               <Text style={[styles.chipTxt, sort === s && { color: '#fff' }]}>
                 {s === 'relevant' ? 'Mais relevantes' : s === 'recent' ? 'Mais recentes' : 'Mais antigos'}
               </Text>
-            </Pressable>
+            </PressScale>
           ))}
         </View>
         <Text style={styles.sheetHint}>Agora: {filterLabel} · {sortLabel}</Text>
@@ -395,45 +425,51 @@ export function Reviews({
 
 const styles = StyleSheet.create({
   headRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-  title: { fontSize: 20, fontWeight: '700', color: '#fff' },
-  filterLink: { color: C.mint, fontWeight: '600', fontSize: 14 },
-  empty: { alignItems: 'center', paddingVertical: 18, gap: 10 },
-  emptyTxt: { color: C.mutD, fontSize: 15, textAlign: 'center', paddingVertical: 10 },
-  summary: { flexDirection: 'row', gap: 20, marginTop: 16, alignItems: 'center' },
-  avg: { fontSize: 52, fontWeight: '800', color: '#fff' },
-  count: { color: C.mutD, fontSize: 13, marginTop: 4 },
-  distRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  distLabel: { color: C.mutD, fontSize: 13, width: 12, textAlign: 'right' },
-  distTrack: { flex: 1, height: 9, borderRadius: 5, backgroundColor: C.surf, overflow: 'hidden' },
-  distFill: { height: '100%', backgroundColor: C.gold, borderRadius: 5 },
-  distCount: { color: C.mutD, fontSize: 13, width: 26 },
-  rateBtn: {
-    marginTop: 18, height: 48, borderRadius: 24, borderWidth: 1.5, borderColor: C.mint,
-    alignItems: 'center', justifyContent: 'center',
+  title: { fontSize: 21, fontWeight: '700', color: C.ink },
+  subtitle: { color: C.mut, fontSize: 14.5, lineHeight: 20, marginTop: 6 },
+  filterLink: { color: C.green, fontWeight: '600', fontSize: 14, marginTop: 10 },
+  emptyCard: {
+    alignItems: 'center', backgroundColor: C.creamCard, borderWidth: 1,
+    borderColor: C.lineL, borderRadius: 22, paddingVertical: 26,
+    paddingHorizontal: 20, marginTop: 16, gap: 10,
   },
-  rateBtnTxt: { color: C.mint, fontWeight: '700', fontSize: 15.5 },
-  mineHint: { color: C.mutD, fontSize: 13.5, marginTop: 10 },
-  review: { borderTopWidth: 1, borderTopColor: C.lineD, paddingVertical: 16 },
+  emptyTitle: { fontSize: 19, fontWeight: '700', color: C.ink },
+  emptyTxt: { color: C.mut, fontSize: 15, textAlign: 'center', lineHeight: 21, paddingVertical: 6 },
+  summary: { flexDirection: 'row', gap: 20, marginTop: 16, alignItems: 'center' },
+  avg: { fontSize: 52, fontWeight: '800', color: C.ink },
+  count: { color: C.mut, fontSize: 13, marginTop: 4 },
+  distRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  distLabel: { color: C.mut, fontSize: 13, width: 12, textAlign: 'right' },
+  distTrack: { flex: 1, height: 9, borderRadius: 5, backgroundColor: '#eeece4', overflow: 'hidden' },
+  distFill: { height: '100%', backgroundColor: C.gold, borderRadius: 5 },
+  distCount: { color: C.mut, fontSize: 13, width: 26 },
+  rateBtn: {
+    marginTop: 20, height: 50, borderRadius: 25, borderWidth: 1.5, borderColor: C.green,
+    alignItems: 'center', justifyContent: 'center', paddingHorizontal: 30,
+  },
+  rateBtnTxt: { color: C.green, fontWeight: '700', fontSize: 15.5 },
+  mineHint: { color: C.mut, fontSize: 13.5, marginTop: 10, textAlign: 'center' },
+  review: { borderTopWidth: 1, borderTopColor: C.lineL, paddingVertical: 16, marginTop: 6 },
   reviewHead: { flexDirection: 'row', alignItems: 'center', gap: 12 },
-  rName: { color: '#fff', fontWeight: '600', fontSize: 15 },
-  rDate: { color: C.mutD, fontSize: 12.5, fontWeight: '400' },
-  rText: { color: '#e3e3e0', fontSize: 15, lineHeight: 21, marginTop: 8 },
+  rName: { color: C.ink, fontWeight: '600', fontSize: 15 },
+  rDate: { color: C.mut, fontSize: 12.5, fontWeight: '400' },
+  rText: { color: '#333833', fontSize: 15, lineHeight: 21, marginTop: 8 },
   voteRow: { flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: 12, flexWrap: 'wrap' },
-  voteQ: { color: C.mutD, fontSize: 13.5 },
+  voteQ: { color: C.mut, fontSize: 13.5 },
   voteBtn: {
-    borderWidth: 1, borderColor: C.lineD, borderRadius: 16,
-    paddingHorizontal: 14, paddingVertical: 6,
+    borderWidth: 1, borderColor: C.lineL, borderRadius: 16,
+    paddingHorizontal: 14, paddingVertical: 6, backgroundColor: C.white,
   },
   voteOn: { backgroundColor: C.green, borderColor: C.green },
-  voteTxt: { color: '#e3e3e0', fontSize: 13.5, fontWeight: '600' },
-  replyLink: { color: C.mint, fontWeight: '600', fontSize: 14, marginTop: 10 },
+  voteTxt: { color: C.ink, fontSize: 13.5, fontWeight: '600' },
+  replyLink: { color: C.green, fontWeight: '600', fontSize: 14, marginTop: 10 },
   reply: { flexDirection: 'row', gap: 10, marginTop: 14, marginLeft: 26 },
   replyBox: { marginTop: 14, marginLeft: 26 },
   input: {
-    backgroundColor: C.surf, borderRadius: 14, color: '#fff', padding: 12,
-    minHeight: 64, fontSize: 15, textAlignVertical: 'top',
+    backgroundColor: C.cream, borderWidth: 1, borderColor: C.lineL, borderRadius: 14,
+    padding: 12, minHeight: 64, fontSize: 15, color: C.ink, textAlignVertical: 'top',
   },
-  charCount: { color: C.mutD, fontSize: 12, marginTop: 6 },
+  charCount: { color: C.mut, fontSize: 12, marginTop: 6 },
   sendBtn: { backgroundColor: C.green, borderRadius: 18, paddingHorizontal: 18, paddingVertical: 8, marginTop: 6 },
   sendTxt: { color: '#fff', fontWeight: '700' },
   sheetLabel: { fontSize: 15, fontWeight: '700', color: C.ink, marginTop: 10, marginBottom: 10 },
