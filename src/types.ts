@@ -1,0 +1,70 @@
+// Contrato do /api/catalog (servidor da loja busca a release latest do
+// GitHub; versão/data/tamanho/notas/APK nunca são texto fixo no app).
+export interface CatalogApp {
+  id: string;
+  name: string;
+  category: string;
+  packageName: string | null;
+  repo: string | null;
+  soon: boolean;
+  featured: boolean;
+  available: boolean;
+  version: string | null;
+  releasedAt: string | null;
+  sizeBytes: number | null;
+  releaseName: string | null;
+  releaseNotes: string | null;
+  apkName: string | null;
+  apkUrl: string | null;
+  downloadPath: string | null;
+}
+
+export interface Catalog {
+  generatedAt: string;
+  source: 'github' | 'cache' | 'stale' | 'fallback';
+  apps: CatalogApp[];
+}
+
+export interface InstalledInfo {
+  installed: boolean;
+  versionName: string | null;
+  versionCode: number | null;
+}
+
+export interface Reply {
+  id: string;
+  name: string;
+  photo: string;
+  text: string;
+  createdAt: string;
+  updatedAt: string;
+  edited: boolean;
+  mine: boolean;
+}
+
+export interface Review {
+  id: string;
+  name: string;
+  photo: string;
+  stars: number;
+  text: string;
+  createdAt: string;
+  updatedAt: string;
+  edited: boolean;
+  mine: boolean;
+  helpfulUp: number;
+  helpfulDown: number;
+  myVote: 'up' | 'down' | null;
+  replies: Reply[];
+}
+
+export interface AppStats {
+  app: string;
+  downloads: number;
+  confirmedDownloads?: number;
+  ratingAvg: number;
+  ratingCount: number;
+  reviews: Review[];
+}
+
+export type ActionKind = 'get' | 'update' | 'open' | 'soon' | 'unavailable';

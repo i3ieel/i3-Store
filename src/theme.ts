@@ -1,0 +1,20 @@
+// Cores da prévia aprovada (i3-store-preview/make_preview.py).
+export const C = {
+  cream: '#f7f4ec',
+  white: '#ffffff',
+  ink: '#1c1e1c',
+  mut: '#696e69',
+  green: '#0b6b4a',
+  dgreen: '#063d2e',
+  gold: '#d99a06',
+  lgold: '#fcf0cd',
+  dark: '#131314',
+  surf: '#202022',
+  lineD: '#3a3a3c',
+  mutD: '#aaaaa8',
+  lineL: '#e1dccd',
+  greenSoft: '#dcf0e4',
+  mint: '#78dcb0',
+  mintSoft: '#96dcb9',
+  danger: '#b3261e',
+};

@@ -1,0 +1,81 @@
+name: Build Android APK (GitHub, manual)
+# Compilação no GitHub Actions, só manual: push comum NÃO dispara.
+# Sem Expo/EAS: prebuild gera o projeto Android e o Gradle compila,
+# assinando com a keystore própria da i3-Store guardada nos secrets:
+# ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD,
+# ANDROID_KEY_ALIAS, ANDROID_KEY_PASSWORD.
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+          cache: gradle
+      - run: npm ci
+      - name: Typecheck
+        run: npx tsc --noEmit
+      - name: Regenerate Android project
+        run: |
+          npx expo prebuild --platform android --clean --no-install
+          grep -A4 "<queries>" android/app/src/main/AndroidManifest.xml
+          grep "REQUEST_INSTALL_PACKAGES" android/app/src/main/AndroidManifest.xml
+      - name: Restore signing keystore from secrets
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+        run: |
+          test -n "$ANDROID_KEYSTORE_BASE64"
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/keystore.jks"
+      - name: Build release APK (Gradle, own signing key)
+        env:
+          ANDROID_KEYSTORE_PATH: ${{ runner.temp }}/keystore.jks
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          cat >> android/app/build.gradle <<'GRADLE'
+
+          // Assinatura de release com a chave própria da i3-Store (secrets).
+          android {
+              signingConfigs {
+                  release {
+                      storeFile file(System.getenv("ANDROID_KEYSTORE_PATH"))
+                      storePassword System.getenv("ANDROID_KEYSTORE_PASSWORD")
+                      keyAlias System.getenv("ANDROID_KEY_ALIAS")
+                      keyPassword System.getenv("ANDROID_KEY_PASSWORD")
+                  }
+              }
+              buildTypes {
+                  release {
+                      signingConfig signingConfigs.release
+                  }
+              }
+          }
+          GRADLE
+          cd android
+          ./gradlew assembleRelease --no-daemon
+          cp app/build/outputs/apk/release/app-release.apk ../i3-Store.apk
+      - name: Verify signature fingerprint
+        run: |
+          APKSIGNER=$(ls "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -1)
+          "$APKSIGNER" verify --print-certs i3-Store.apk | grep -iE "SHA-1 digest|SHA-256 digest"
+          ls -lh i3-Store.apk
+      - name: Remove keystore
+        if: always()
+        run: rm -f "$RUNNER_TEMP/keystore.jks"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: i3-Store-apk
+          path: i3-Store.apk
+          retention-days: 14
