@@ -22,7 +22,6 @@ jobs:
         with:
           distribution: temurin
           java-version: 17
-          cache: gradle
       - run: npm ci
       - name: Typecheck
         run: npx tsc --noEmit
