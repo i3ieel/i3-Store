@@ -13,18 +13,13 @@ const SEEN_KEY = 'i3store-whatsnew-seen-version';
 /** Notas embutidas da versão atual (mesmo texto da release). */
 export const BUNDLED_NOTES = `## Adicionado
 
-- Card "Informações do app" nas Configurações: informações da própria i3-Store (versão instalada, desenvolvedor) e a função de atualizar a loja quando houver versão nova, com download e progresso real e instalação confirmada pelo Android. Sem versão nova, mostra que você já está na versão mais recente.
-- Bolinha-guia dourada quando houver versão nova da i3-Store: no canto da sua foto na tela inicial, na engrenagem da Conta e no card Informações do app, sempre na mesma cor, guiando até o botão de atualizar. Some quando a loja estiver atualizada.
-- Recomendações "Você também pode gostar" em carrossel: cada outro aplicativo em seu próprio card, deslizando para o lado e mostrando a bordinha do próximo. A própria i3-Store não entra mais nas recomendações, e a lista cresce sozinha conforme a loja ganha aplicativos novos.
+- Confirmação de apagar estilizada, no visual da loja: diálogo próprio arredondado, no tema claro, escuro e festivo, com entrada e saída suaves e o botão Apagar em destaque. O mesmo diálogo vale para apagar comentário, sair da conta e os demais avisos — saiu o alerta cinza padrão do Android.
+- Animação ao voltar: página do aplicativo, Configurações, Personalização e Informações do app voltam deslizando suave, do mesmo jeito que entram; troca de aba, folhas e janelas também fecham animadas, sem corte seco.
 
 ## Melhorado
 
-- Avaliação salva de primeira: ao publicar, ela aparece na página na hora e a loja confere no servidor até confirmar — sem precisar tentar várias vezes. Se algo falhar, o aviso aparece sem fechar a folha nem perder o texto.
-- Apagar a avaliação mantém a animação e, em vez do card vazio bugado, fica o card "Ver todas as avaliações". Com avaliação de verdade, continua como já era.
-- Detecção de aplicativo já instalado corrigida: mesmo baixado fora da loja, a i3-Store reconhece o que está no celular e mostra ABRIR ou ATUALIZAR em vez de OBTER.
-- Saiu o botão "Avaliar este aplicativo": para avaliar, são as estrelas no topo da página do aplicativo.
-- O card "Gabriel no GitHub" agora fica dentro do "Suporte para apps" expandido, junto do desenvolvedor e do e-mail — fechou o Suporte, ele fecha junto.
-- Card de Personalização nas Configurações simplificado e mais bonitinho.`;
+- Resumo de notas não some mais: ao apagar a última avaliação, o bloco apenas zera — média descendo até 0,0, estrelas esvaziando, barras descendo e 0 avaliações — mantendo o card no lugar, sem a tela saltar. Ao publicar, os valores sobem e preenchem do mesmo jeito.
+- Segurança dos dados abre e fecha sincronizada: a setinha e o conteúdo andam juntos, sem o card parecer ficar aberto nem a tela pular. O mesmo acerto vale para os outros expansíveis (Suporte para apps, Seus aplicativos e menus).`;
 
 /**
  * true quando esta versão ainda não foi "vista" neste aparelho.

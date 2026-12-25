@@ -9,14 +9,16 @@ import * as Notifications from 'expo-notifications';
 import { StatusBar } from 'expo-status-bar';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  ActivityIndicator, Alert, Animated, AppState, BackHandler, Easing,
+  ActivityIndicator, Animated, AppState, BackHandler, Easing,
   Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View,
+  useWindowDimensions,
 } from 'react-native';
 import { loadCatalog } from './src/api';
 import {
   ActionButton, AnimatedCollapse, AppIcon, Avatar, CircleArrow,
-  isReducedMotion, Logo, PressScale, Sheet, UpdateDot,
+  CollapseOut, SlideIn, isReducedMotion, Logo, PressScale, Sheet, UpdateDot,
 } from './src/components';
+import { DialogHost, showConfirm, showInfo } from './src/dialog';
 import { DetailScreen } from './src/DetailScreen';
 import {
   cancelDownload, clearDownload, installDownload, openInstallPermission,
@@ -211,11 +213,105 @@ function StoreApp() {
   const [downloadApp, setDownloadApp] = useState<CatalogApp | null>(null);
   const [accountAppsOpen, setAccountAppsOpen] = useState(false);
   const [whatsNewOpen, setWhatsNewOpen] = useState(false);
+  const [whatsNewClosing, setWhatsNewClosing] = useState(false);
   const [pendingHome, setPendingHome] = useState(false);
   const [notifCard, setNotifCard] = useState(false);
   const downloads = useDownloads();
   // Voltar interno da página do aplicativo (Detalhes) tem prioridade.
   const detailBackRef = useRef<(() => boolean) | null>(null);
+
+  /* ----- Animação de ir E voltar (v1.0.6) -----
+   * Página do aplicativo e Configurações deslizam da direita ao
+   * abrir e voltam deslizando para a direita ao fechar (antes o
+   * voltar era um corte seco: a camada desmontava na hora). A
+   * camada fica montada durante a saída, sem receber toques, para
+   * a tela de trás já responder; reabrir no meio da saída cancela o
+   * fechamento e desliza de volta. Respeita "reduzir movimento". */
+  const { width: SCREEN_W } = useWindowDimensions();
+  const selectedIdRef = useRef<string | null>(null);
+  useEffect(() => { selectedIdRef.current = selectedId; }, [selectedId]);
+  const detailAnim = useState(() => new Animated.Value(0))[0];
+  const [detailClosing, setDetailClosing] = useState(false);
+  const detailClosingRef = useRef(false);
+  const openDetail = useCallback(
+    (id: string) => {
+      if (detailClosingRef.current) {
+        detailClosingRef.current = false;
+        setDetailClosing(false);
+      }
+      if (!selectedIdRef.current) {
+        detailAnim.setValue(isReducedMotion() ? 1 : 0);
+      }
+      setSelectedId(id);
+      Animated.timing(detailAnim, {
+        toValue: 1, duration: isReducedMotion() ? 0 : 320,
+        easing: Easing.out(Easing.cubic), useNativeDriver: true,
+      }).start();
+    },
+    [detailAnim],
+  );
+  const closeDetail = useCallback(() => {
+    if (!selectedIdRef.current || detailClosingRef.current) return;
+    detailClosingRef.current = true;
+    setDetailClosing(true);
+    Animated.timing(detailAnim, {
+      toValue: 0, duration: isReducedMotion() ? 0 : 270,
+      easing: Easing.in(Easing.cubic), useNativeDriver: true,
+    }).start(({ finished }) => {
+      if (!finished) return;
+      detailClosingRef.current = false;
+      setDetailClosing(false);
+      setSelectedId(null);
+    });
+  }, [detailAnim]);
+
+  const settingsAnim = useState(() => new Animated.Value(0))[0];
+  const [settingsMounted, setSettingsMounted] = useState(false);
+  const settingsMountedRef = useRef(false);
+  const settingsClosingRef = useRef(false);
+  const [settingsClosing, setSettingsClosing] = useState(false);
+  const openSettings = useCallback(() => {
+    if (settingsClosingRef.current) {
+      settingsClosingRef.current = false;
+      setSettingsClosing(false);
+    }
+    if (!settingsMountedRef.current) {
+      settingsAnim.setValue(isReducedMotion() ? 1 : 0);
+    }
+    settingsMountedRef.current = true;
+    setSettingsMounted(true);
+    setSettingsPage('settings');
+    Animated.timing(settingsAnim, {
+      toValue: 1, duration: isReducedMotion() ? 0 : 320,
+      easing: Easing.out(Easing.cubic), useNativeDriver: true,
+    }).start();
+  }, [settingsAnim]);
+  const closeSettings = useCallback(() => {
+    if (!settingsMountedRef.current || settingsClosingRef.current) return;
+    settingsClosingRef.current = true;
+    setSettingsClosing(true);
+    Animated.timing(settingsAnim, {
+      toValue: 0, duration: isReducedMotion() ? 0 : 270,
+      easing: Easing.in(Easing.cubic), useNativeDriver: true,
+    }).start(({ finished }) => {
+      if (!finished) return;
+      settingsClosingRef.current = false;
+      setSettingsClosing(false);
+      settingsMountedRef.current = false;
+      setSettingsMounted(false);
+      setSettingsPage(null);
+    });
+  }, [settingsAnim]);
+  // Direção da troca interna das Configurações: subpágina entra da
+  // direita; voltar para Configurações entra da esquerda.
+  const prevSettingsPageRef = useRef<SettingsPage>(null);
+  const settingsDepth = (pg: SettingsPage) =>
+    pg === 'personalization' || pg === 'appinfo' ? 1 : 0;
+  const settingsDirection: 'forward' | 'back' =
+    settingsDepth(settingsPage) < settingsDepth(prevSettingsPageRef.current)
+      ? 'back'
+      : 'forward';
+  useEffect(() => { prevSettingsPageRef.current = settingsPage; }, [settingsPage]);
   const refreshingRef = useRef(false);
   const lastCatalogKey = useRef('');
   const lastInstalledKey = useRef('');
@@ -287,7 +383,28 @@ function StoreApp() {
     return () => { alive = false; };
   }, []);
 
+  // Card de avisos entra e SAI suave (fundo + escala), sem corte seco.
+  const notifAnim = useState(() => new Animated.Value(0))[0];
+  const notifClosingRef = useRef(false);
+  useEffect(() => {
+    if (!notifCard) return;
+    notifClosingRef.current = false;
+    notifAnim.setValue(isReducedMotion() ? 1 : 0);
+    Animated.timing(notifAnim, {
+      toValue: 1, duration: isReducedMotion() ? 0 : 300,
+      easing: Easing.out(Easing.cubic), useNativeDriver: true,
+    }).start();
+  }, [notifCard, notifAnim]);
+
   const answerNotifCard = useCallback(async (allow: boolean) => {
+    if (notifClosingRef.current) return;
+    notifClosingRef.current = true;
+    await new Promise<void>((resolve) => {
+      Animated.timing(notifAnim, {
+        toValue: 0, duration: isReducedMotion() ? 0 : 220,
+        easing: Easing.in(Easing.cubic), useNativeDriver: true,
+      }).start(() => resolve());
+    });
     setNotifCard(false);
     await AsyncStorage.setItem(NOTIF_CARD_KEY, '1').catch(() => {});
     if (!allow) return;
@@ -300,13 +417,13 @@ function StoreApp() {
       }
       await Notifications.requestPermissionsAsync();
     } catch {}
-  }, []);
+  }, [notifAnim]);
 
   // Toque na notificação de versão nova abre a página do aplicativo.
   useEffect(() => {
     const open = (data: any) => {
       const id = data?.appId;
-      if (typeof id === 'string') setSelectedId(id);
+      if (typeof id === 'string') openDetail(id);
     };
     const sub = Notifications.addNotificationResponseReceivedListener((r) =>
       open(r.notification.request.content.data),
@@ -315,27 +432,30 @@ function StoreApp() {
       .then((r) => r && open(r.notification.request.content.data))
       .catch(() => {});
     return () => sub.remove();
-  }, []);
+  }, [openDetail]);
 
   // Voltar do Android fecha só a camada de cima (folhas/galeria são Modals
   // com onRequestClose próprio). Personalização volta para Configurações,
   // Configurações volta para a Conta.
   useEffect(() => {
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      // Saída animada em andamento: o voltar não atravessa para a
+      // camada de trás nem fecha o aplicativo no meio do deslize.
+      if (detailClosingRef.current || settingsClosingRef.current) return true;
       if (downloadApp) { setDownloadApp(null); return true; }
       if (loginOpen) { setLoginOpen(false); return true; }
       if (settingsPage === 'personalization' || settingsPage === 'appinfo') {
         setSettingsPage('settings');
         return true;
       }
-      if (settingsPage === 'settings') { setSettingsPage(null); return true; }
+      if (settingsPage === 'settings') { closeSettings(); return true; }
       if (detailBackRef.current?.()) return true;
-      if (selectedId) { setSelectedId(null); return true; }
+      if (selectedId) { closeDetail(); return true; }
       if (tab !== 'home') { setTab('home'); return true; }
       return false;
     });
     return () => sub.remove();
-  }, [downloadApp, loginOpen, settingsPage, selectedId, tab]);
+  }, [downloadApp, loginOpen, settingsPage, selectedId, tab, closeDetail, closeSettings]);
 
   // Instalou (pela home ou pela página): o card/estado de download some.
   useEffect(() => {
@@ -364,7 +484,7 @@ function StoreApp() {
         setPendingHome(false);
       }
     } catch (e) {
-      Alert.alert('Entrar', friendlyAuthError(e));
+      void showInfo('Entrar', friendlyAuthError(e));
     } finally {
       setLoginBusy(false);
     }
@@ -382,7 +502,7 @@ function StoreApp() {
       if (action === 'open') {
         const ok = await openInstalledApp(app.packageName);
         if (!ok) {
-          Alert.alert(
+          void showInfo(
             app.name,
             nativeAvailable
               ? 'Não consegui abrir o aplicativo. Ele pode ter sido desinstalado — volte à tela inicial para a loja conferir de novo.'
@@ -399,14 +519,16 @@ function StoreApp() {
     [installed, user, requireLogin, refreshAll],
   );
 
-  const confirmSignOut = useCallback(() => {
-    Alert.alert('Sair da conta?', 'Você continua podendo navegar, mas baixar e avaliar pede login de novo.', [
-      { text: 'Cancelar', style: 'cancel' },
-      {
-        text: 'Sair', style: 'destructive',
-        onPress: () => void signOutAll().catch(() => {}),
-      },
-    ]);
+  const confirmSignOut = useCallback(async () => {
+    const ok = await showConfirm({
+      title: 'Sair da conta?',
+      message: 'Você continua podendo navegar, mas baixar e avaliar pede login de novo.',
+      cancelLabel: 'Cancelar',
+      confirmLabel: 'Sair',
+      destructive: true,
+      icon: 'exit',
+    });
+    if (ok) void signOutAll().catch(() => {});
   }, []);
 
   // Própria i3-Store: versão nova no catálogo acende a bolinha-guia
@@ -462,7 +584,7 @@ function StoreApp() {
           </View>
           <Pressable
             style={styles.updateHead}
-            onPress={() => setSelectedId(app.id)}
+            onPress={() => openDetail(app.id)}
             accessibilityLabel={`Ver ${app.name}`}
           >
             <AppIcon app={app} size={64} />
@@ -569,6 +691,7 @@ function StoreApp() {
     const blocks = parseReleaseNotes(notes);
     if (!blocks.length) return null;
     return (
+      <CollapseOut active={whatsNewClosing}>
       <FadeSlide>
         <View style={styles.whatsCard}>
           <View style={styles.updateTag}>
@@ -589,14 +712,20 @@ function StoreApp() {
           <PressScale
             style={[styles.btnMain, { marginTop: 16 }]}
             onPress={() => {
-              setWhatsNewOpen(false);
+              // Encolhe e desvanece; os cards de baixo sobem sem salto.
+              setWhatsNewClosing(true);
               void markWhatsNewSeen();
+              setTimeout(() => {
+                setWhatsNewOpen(false);
+                setWhatsNewClosing(false);
+              }, isReducedMotion() ? 0 : 360);
             }}
           >
             <Text style={styles.btnMainTxt}>Entendi</Text>
           </PressScale>
         </View>
       </FadeSlide>
+      </CollapseOut>
     );
   }
 
@@ -639,7 +768,7 @@ function StoreApp() {
     const info = installed[app.id];
     const action = actionFor(app, info);
     return (
-      <PressScale key={app.id} style={styles.card} onPress={() => setSelectedId(app.id)}>
+      <PressScale key={app.id} style={styles.card} onPress={() => openDetail(app.id)}>
         <AppIcon app={app} size={60} />
         <View style={{ flex: 1 }}>
           <Text style={styles.rowName}>{app.name}</Text>
@@ -661,6 +790,18 @@ function StoreApp() {
   }
 
   const installedMine = mine.filter((a) => installed[a.id]?.installed);
+
+  // Mini-ícones de "Seus aplicativos" desvanecem/encolhem junto com
+  // a expansão (antes sumiam de uma vez e o cabeçalho pulava).
+  const accountIconsAnim = useState(() => new Animated.Value(0))[0];
+  useEffect(() => {
+    Animated.timing(accountIconsAnim, {
+      toValue: accountAppsOpen ? 1 : 0,
+      duration: isReducedMotion() ? 0 : 300,
+      easing: Easing.inOut(Easing.cubic),
+      useNativeDriver: false,
+    }).start();
+  }, [accountAppsOpen, accountIconsAnim]);
 
   /* ----- barra inferior: só Início e Conta, pill animada ----- */
   const [navWidth, setNavWidth] = useState(0);
@@ -690,6 +831,9 @@ function StoreApp() {
         showsVerticalScrollIndicator={false}
         keyboardShouldPersistTaps="handled"
       >
+        {/* Troca de aba deslizando na direção da navegação: Conta
+            entra da direita, voltar ao Início entra da esquerda. */}
+        <SlideIn key={tab} direction={tab === 'account' ? 'forward' : 'back'}>
         {tab === 'home' && (
           <>
             <View style={styles.header}>
@@ -764,7 +908,7 @@ function StoreApp() {
                       <View style={styles.goldDot} />
                       <Text style={styles.featuredTagTxt}>DESTAQUE</Text>
                     </View>
-                    <Pressable style={styles.featuredHead} onPress={() => setSelectedId(featured.id)}>
+                    <Pressable style={styles.featuredHead} onPress={() => openDetail(featured.id)}>
                       <AppIcon app={featured} size={84} />
                       <View style={{ flex: 1 }}>
                         <Text style={styles.featuredName}>{featured.name}</Text>
@@ -831,7 +975,7 @@ function StoreApp() {
                 {/* Sol/lua e engrenagem pequenos, na mesma linha do card. */}
                 <View style={styles.accountTools}>
                   <SunMoonToggle />
-                  <GearButton onPress={() => setSettingsPage('settings')} showDot={hasStoreUpdate} />
+                  <GearButton onPress={openSettings} showDot={hasStoreUpdate} />
                 </View>
               </View>
             ) : (
@@ -840,7 +984,7 @@ function StoreApp() {
                   <Text style={[styles.rowName, { flex: 1 }]}>Você ainda não entrou</Text>
                   <View style={styles.accountTools}>
                     <SunMoonToggle />
-                    <GearButton onPress={() => setSettingsPage('settings')} showDot={hasStoreUpdate} />
+                    <GearButton onPress={openSettings} showDot={hasStoreUpdate} />
                   </View>
                 </View>
                 <Text style={styles.rowSub}>
@@ -868,11 +1012,32 @@ function StoreApp() {
                     {accountAppsOpen ? '' : ' · toque para ver'}
                   </Text>
                 </View>
-                {!accountAppsOpen
-                  ? installedMine.slice(0, 3).map((a) => (
+                {installedMine.length > 0 ? (
+                  <Animated.View
+                    pointerEvents="none"
+                    style={{
+                      flexDirection: 'row', gap: 10, overflow: 'hidden',
+                      width: accountIconsAnim.interpolate({
+                        inputRange: [0, 1],
+                        outputRange: [
+                          Math.min(3, installedMine.length) * 38 +
+                            (Math.min(3, installedMine.length) - 1) * 10,
+                          0,
+                        ],
+                      }),
+                      opacity: accountIconsAnim.interpolate({
+                        inputRange: [0, 1], outputRange: [1, 0],
+                      }),
+                      marginRight: accountIconsAnim.interpolate({
+                        inputRange: [0, 1], outputRange: [0, -10],
+                      }),
+                    }}
+                  >
+                    {installedMine.slice(0, 3).map((a) => (
                       <AppIcon key={a.id} app={a} size={38} />
-                    ))
-                  : null}
+                    ))}
+                  </Animated.View>
+                ) : null}
                 <CircleArrow open={accountAppsOpen} direction="down" />
               </Pressable>
               <AnimatedCollapse open={accountAppsOpen}>
@@ -890,7 +1055,7 @@ function StoreApp() {
                         <View key={a.id} style={styles.myAppRow}>
                           <Pressable
                             style={styles.myAppMain}
-                            onPress={() => setSelectedId(a.id)}
+                            onPress={() => openDetail(a.id)}
                             accessibilityLabel={`Ver ${a.name}`}
                           >
                             <AppIcon app={a} size={52} />
@@ -926,7 +1091,7 @@ function StoreApp() {
             </View>
 
             {user ? (
-              <PressScale style={styles.aboutCard} onPress={confirmSignOut}>
+              <PressScale style={styles.aboutCard} onPress={() => void confirmSignOut()}>
                 <View style={{ flex: 1 }}>
                   <Text style={styles.rowName}>Sair da conta</Text>
                   <Text style={styles.rowSub}>Pede confirmação antes</Text>
@@ -936,6 +1101,7 @@ function StoreApp() {
             ) : null}
           </>
         )}
+        </SlideIn>
       </ScrollView>
 
       <View
@@ -978,33 +1144,62 @@ function StoreApp() {
       </View>
 
       {selected ? (
-        <View style={styles.detailOverlay}>
+        <Animated.View
+          pointerEvents={detailClosing ? 'none' : 'auto'}
+          style={[
+            styles.detailOverlay,
+            {
+              transform: [{
+                translateX: detailAnim.interpolate({
+                  inputRange: [0, 1], outputRange: [SCREEN_W, 0],
+                }),
+              }],
+            },
+          ]}
+        >
           <DetailScreen
             app={selected}
             installed={installed[selected.id]}
             user={user}
-            onBack={() => setSelectedId(null)}
+            onBack={closeDetail}
             onAction={(a) => void onAction(a)}
             onRequireLogin={() => requireLogin()}
             onSearchChip={(term) => {
               setQuery(term);
               setTab('home');
-              setSelectedId(null);
+              closeDetail();
             }}
             registerBack={(fn) => { detailBackRef.current = fn; }}
             catalogApps={apps}
             installedMap={installed}
-            onOpenApp={(a) => setSelectedId(a.id)}
+            onOpenApp={(a) => openDetail(a.id)}
           />
-        </View>
+        </Animated.View>
       ) : null}
 
-      {settingsPage ? (
-        <View style={styles.settingsOverlay}>
+      {settingsMounted && settingsPage ? (
+        <Animated.View
+          pointerEvents={settingsClosing ? 'none' : 'auto'}
+          style={[
+            styles.settingsOverlay,
+            {
+              transform: [{
+                translateX: settingsAnim.interpolate({
+                  inputRange: [0, 1], outputRange: [SCREEN_W, 0],
+                }),
+              }],
+            },
+          ]}
+        >
           <AppBackground />
+          <SlideIn
+            key={settingsPage}
+            direction={settingsDirection}
+            style={{ flex: 1 }}
+          >
           {settingsPage === 'settings' ? (
             <SettingsScreen
-              onBack={() => setSettingsPage(null)}
+              onBack={closeSettings}
               onOpenPersonalization={() => setSettingsPage('personalization')}
               onOpenAppInfo={() => setSettingsPage('appinfo')}
               hasStoreUpdate={hasStoreUpdate}
@@ -1030,7 +1225,8 @@ function StoreApp() {
               onBack={() => setSettingsPage('settings')}
             />
           )}
-        </View>
+          </SlideIn>
+        </Animated.View>
       ) : null}
 
       {/* Animação do tema sobre o conteúdo, sem bloquear o toque. */}
@@ -1038,8 +1234,23 @@ function StoreApp() {
 
       {/* Primeiro acesso: avisos de versão nova + permissão, uma vez só. */}
       {notifCard ? (
-        <View style={styles.notifBackdrop}>
-          <FadeSlide>
+        <Animated.View style={[styles.notifBackdrop, { opacity: notifAnim }]}>
+          <Animated.View
+            style={{
+              transform: [
+                {
+                  translateY: notifAnim.interpolate({
+                    inputRange: [0, 1], outputRange: [22, 0],
+                  }),
+                },
+                {
+                  scale: notifAnim.interpolate({
+                    inputRange: [0, 1], outputRange: [0.95, 1],
+                  }),
+                },
+              ],
+            }}
+          >
             <View style={styles.notifCard}>
               <View style={styles.notifBellWrap}>
                 <BellIcon color={C.green} dotColor={C.gold} />
@@ -1067,9 +1278,12 @@ function StoreApp() {
                 <Text style={styles.cancelTxt}>Agora não</Text>
               </Pressable>
             </View>
-          </FadeSlide>
-        </View>
+          </Animated.View>
+        </Animated.View>
       ) : null}
+
+      {/* Diálogos estilizados (confirmações e avisos) */}
+      <DialogHost />
 
       {renderSheets()}
     </View>

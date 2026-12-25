@@ -1,5 +1,17 @@
 # Novidades da i3-Store
 
+## 1.0.6
+
+## Adicionado
+
+- Confirmação de apagar estilizada, no visual da loja: diálogo próprio arredondado, no tema claro, escuro e festivo, com entrada e saída suaves e o botão Apagar em destaque. O mesmo diálogo vale para apagar comentário, sair da conta e os demais avisos — saiu o alerta cinza padrão do Android.
+- Animação ao voltar: página do aplicativo, Configurações, Personalização e Informações do app voltam deslizando suave, do mesmo jeito que entram; troca de aba, folhas e janelas também fecham animadas, sem corte seco.
+
+## Melhorado
+
+- Resumo de notas não some mais: ao apagar a última avaliação, o bloco apenas zera — média descendo até 0,0, estrelas esvaziando, barras descendo e 0 avaliações — mantendo o card no lugar, sem a tela saltar. Ao publicar, os valores sobem e preenchem do mesmo jeito.
+- Segurança dos dados abre e fecha sincronizada: a setinha e o conteúdo andam juntos, sem o card parecer ficar aberto nem a tela pular. O mesmo acerto vale para os outros expansíveis (Suporte para apps, Seus aplicativos e menus).
+
 ## 1.0.5
 
 ## Adicionado

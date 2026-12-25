@@ -2,8 +2,10 @@
 // compartilhado de src/downloads.ts (o mesmo do card da tela inicial),
 // progresso REAL %/MB, cancelar e instalação pelo instalador do Android.
 // Fechar a folha não cancela: o download continua e o card da tela
-// inicial mostra o mesmo progresso.
-import React, { useEffect, useMemo, useState } from 'react';
+// inicial mostra o mesmo progresso. Ao fechar, a folha desliza para
+// baixo animada (o aplicativo fica retido durante a saída, senão o
+// pai desmontava tudo na hora e o fechar era um corte seco).
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Animated, Pressable, StyleSheet, Text, View } from 'react-native';
 import { AppIcon, PressScale, Sheet, isReducedMotion } from './components';
 import {
@@ -23,10 +25,15 @@ export function DownloadSheet({
   const { C } = useTheme();
   const styles = useMemo(() => makeStyles(C), [C]);
   const downloads = useDownloads();
-  const state = app ? downloads[app.id] : undefined;
+  // Retém o último aplicativo para a folha sair deslizando com o
+  // conteúdo ainda visível quando o pai fecha (app vira null).
+  const lastAppRef = useRef<CatalogApp | null>(null);
+  if (app) lastAppRef.current = app;
+  const shownApp = app ?? lastAppRef.current;
+  const state = shownApp ? downloads[shownApp.id] : undefined;
   const stage = state?.stage ?? 'downloading';
   const written = state?.written ?? 0;
-  const total = state?.total ?? app?.sizeBytes ?? null;
+  const total = state?.total ?? shownApp?.sizeBytes ?? null;
   const error = state?.error ?? '';
   // Barra suave entre os valores REAIS de bytes (nunca inventa progresso).
   const barAnim = useState(() => new Animated.Value(0))[0];
@@ -45,10 +52,10 @@ export function DownloadSheet({
     }).start();
   }, [pct, barAnim]);
 
-  if (!app) return null;
+  if (!shownApp) return null;
 
   async function install() {
-    const ok = await installDownload(app!);
+    const ok = await installDownload(shownApp as CatalogApp);
     if (ok) {
       onDone();
       onClose();
@@ -56,11 +63,11 @@ export function DownloadSheet({
   }
 
   return (
-    <Sheet visible onClose={onClose} title="Baixar aplicativo">
+    <Sheet visible={!!app} onClose={onClose} title="Baixar aplicativo">
       <View style={styles.head}>
-        <AppIcon app={app} size={72} />
+        <AppIcon app={shownApp} size={72} />
         <View style={{ flex: 1 }}>
-          <Text style={styles.name}>{app.name}</Text>
+          <Text style={styles.name}>{shownApp.name}</Text>
           <Text style={styles.sub}>
             {stage === 'ready' || stage === 'installing'
               ? 'Download concluído, pronto para instalar'
@@ -71,8 +78,8 @@ export function DownloadSheet({
                   : 'Baixando dentro da i3-Store…'}
           </Text>
           <Text style={styles.sub2}>
-            Versão {app.version ?? '—'}
-            {app.sizeBytes ? ` · ${fmtMB(app.sizeBytes)}` : ''} · Gabriel
+            Versão {shownApp.version ?? '—'}
+            {shownApp.sizeBytes ? ` · ${fmtMB(shownApp.sizeBytes)}` : ''} · Gabriel
           </Text>
         </View>
       </View>
@@ -109,7 +116,7 @@ export function DownloadSheet({
         <View style={{ flex: 1 }}>
           <PressScale
             style={styles.btnOutline}
-            onPress={stage === 'downloading' ? () => void cancelDownload(app.id) : onClose}
+            onPress={stage === 'downloading' ? () => void cancelDownload(shownApp.id) : onClose}
           >
             <Text style={styles.btnOutlineTxt}>
               {stage === 'downloading' ? 'Cancelar' : 'Fechar'}
@@ -118,7 +125,7 @@ export function DownloadSheet({
         </View>
         <View style={{ flex: 1 }}>
           {stage === 'error' || stage === 'cancelled' ? (
-            <PressScale style={styles.btnMain} onPress={() => void startDownload(app)}>
+            <PressScale style={styles.btnMain} onPress={() => void startDownload(shownApp)}>
               <Text style={styles.btnMainTxt}>Tentar de novo</Text>
             </PressScale>
           ) : (

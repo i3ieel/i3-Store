@@ -48,6 +48,51 @@ export function useReducedMotion(): boolean {
 
 export const EXPAND_MS = 300;
 
+/**
+ * Entrada de uma página/aba deslizando na direção da navegação:
+ * avançando entra da direita, voltando entra da esquerda — o voltar
+ * tem a mesma suavidade do ir, só que ao contrário. Leve (36px +
+ * fade), sem travar o toque e respeitando "reduzir movimento".
+ * Quem usa troca a `key` ao trocar de página para remontar e animar.
+ */
+export function SlideIn({
+  direction = 'forward', distance = 36, durationMs = 260, style, children,
+}: {
+  direction?: 'forward' | 'back';
+  distance?: number;
+  durationMs?: number;
+  style?: StyleProp<ViewStyle>;
+  children: React.ReactNode;
+}) {
+  const anim = useState(() => new Animated.Value(reducedMotion ? 1 : 0))[0];
+  useEffect(() => {
+    if (reducedMotion) { anim.setValue(1); return; }
+    anim.setValue(0);
+    Animated.timing(anim, {
+      toValue: 1, duration: durationMs,
+      easing: Easing.out(Easing.cubic), useNativeDriver: true,
+    }).start();
+  }, [anim, durationMs]);
+  const from = direction === 'forward' ? distance : -distance;
+  return (
+    <Animated.View
+      style={[
+        style,
+        {
+          opacity: anim,
+          transform: [{
+            translateX: anim.interpolate({
+              inputRange: [0, 1], outputRange: [from, 0],
+            }),
+          }],
+        },
+      ]}
+    >
+      {children}
+    </Animated.View>
+  );
+}
+
 /** Um padrão só para mudanças de layout pontuais (altura + fade). */
 export function animateLayout() {
   if (reducedMotion) return;
@@ -663,15 +708,18 @@ export function Avatar({ name, photo, size = 40 }: { name: string; photo?: strin
 /* ------------------------------------------------------------------ */
 
 /**
- * Painel que expande/recolhe com altura animada + fade. A altura é
- * medida numa cópia fora do container clipado (absoluta e invisível),
- * porque medir dentro de um container já recolhido a zero trava o
- * painel em zero. A cópia de medição não recebe toques nem leitor de
- * tela; quem aparece é a cópia visível dentro do clip.
- *
- * `delayMs`/`durationMs` permitem sequenciar painéis vizinhos (o
- * resumo fechado sai antes de o texto completo entrar — sem os dois
- * textos animando ao mesmo tempo um sobre o outro).
+ * Painel que expande/recolhe com altura animada + fade, numa cópia
+ * só do conteúdo (a v1.0.5 renderizava uma cópia invisível de
+ * medição e outra visível: as duas podiam medir alturas diferentes
+ * e a animação reiniciava quando a medição mudava no meio do
+ * caminho, dessincronizando a seta do conteúdo). Aqui o conteúdo
+ * fica absoluto dentro do container clipado e mede a própria altura
+ * natural mesmo fechado; a altura do container anima entre 0 e essa
+ * medida, na mesma duração/easing da seta. Fechado, não recebe
+ * toques nem leitor de tela, mas continua montado — nada de
+ * montar/desmontar no fim da animação (outra fonte de salto).
+ * Antes da primeira medição, aberto já nasce na altura natural
+ * (sem pular de 0 para o tamanho final) e fechado nasce em 0.
  */
 export function AnimatedCollapse({
   open, children, style, delayMs = 0, durationMs = EXPAND_MS,
@@ -683,15 +731,11 @@ export function AnimatedCollapse({
   durationMs?: number;
 }) {
   const [measured, setMeasured] = useState<number | null>(null);
-  const [rendered, setRendered] = useState(open);
   const height = useState(() => new Animated.Value(0))[0];
   const opacity = useState(() => new Animated.Value(open ? 1 : 0))[0];
   const firstMeasure = useRef(true);
   const prevOpen = useRef(open);
-
-  useEffect(() => {
-    if (open) setRendered(true);
-  }, [open]);
+  const animRef = useRef<Animated.CompositeAnimation | null>(null);
 
   useEffect(() => {
     if (measured === null) return;
@@ -702,58 +746,101 @@ export function AnimatedCollapse({
       opacity.setValue(open ? 1 : 0);
       return;
     }
-    // Só atrasa quando o estado abriu/fechou; reajuste de altura com o
-    // painel já aberto (tema, rotação, texto) é imediato.
     const toggled = prevOpen.current !== open;
     prevOpen.current = open;
-    const delay = reducedMotion || !toggled ? 0 : delayMs;
+    animRef.current?.stop();
+    if (!open) {
+      // Fechando (ou conteúdo mudando já fechado): altura vai a 0 na
+      // mesma duração da seta; sem atraso, para seta e conteúdo
+      // andarem juntos do começo ao fim.
+      const anim = Animated.parallel([
+        Animated.sequence([
+          Animated.delay(reducedMotion || !toggled ? 0 : delayMs),
+          Animated.timing(height, {
+            toValue: 0,
+            duration: reducedMotion ? 0 : durationMs,
+            easing: Easing.inOut(Easing.cubic),
+            useNativeDriver: false,
+          }),
+        ]),
+        Animated.sequence([
+          Animated.delay(reducedMotion || !toggled ? 0 : delayMs),
+          Animated.timing(opacity, {
+            toValue: 0,
+            duration: reducedMotion ? 0 : Math.max(0, durationMs - 40),
+            easing: Easing.inOut(Easing.cubic),
+            useNativeDriver: false,
+          }),
+        ]),
+      ]);
+      animRef.current = anim;
+      anim.start();
+      return;
+    }
+    // Abrindo: altura até a medida natural. Já aberto e o conteúdo
+    // mudou de altura (tema, texto, rotação): reajuste rápido e sem
+    // atraso, sem reiniciar uma abertura em andamento do zero —
+    // a animação parte do valor atual.
     const anim = Animated.parallel([
       Animated.sequence([
-        Animated.delay(delay),
+        Animated.delay(reducedMotion || !toggled ? 0 : delayMs),
         Animated.timing(height, {
-          toValue: open ? measured : 0,
-          duration: reducedMotion ? 0 : durationMs,
+          toValue: measured,
+          duration: reducedMotion ? 0 : toggled ? durationMs : Math.min(durationMs, 200),
           easing: Easing.inOut(Easing.cubic),
           useNativeDriver: false,
         }),
       ]),
       Animated.sequence([
-        Animated.delay(delay),
+        Animated.delay(reducedMotion || !toggled ? 0 : delayMs),
         Animated.timing(opacity, {
-          toValue: open ? 1 : 0,
+          toValue: 1,
           duration: reducedMotion ? 0 : Math.max(0, durationMs - 40),
           easing: Easing.inOut(Easing.cubic),
           useNativeDriver: false,
         }),
       ]),
     ]);
-    anim.start(({ finished }) => {
-      if (finished && !open) setRendered(false);
-    });
-    return () => anim.stop();
+    animRef.current = anim;
+    anim.start();
   }, [open, measured, height, opacity, delayMs, durationMs]);
 
   return (
-    <View style={[{ position: 'relative' }, style]}>
-      {/* Cópia de medição: fora do clip, invisível e intocável. */}
+    <Animated.View
+      pointerEvents={open ? 'auto' : 'none'}
+      accessibilityElementsHidden={!open}
+      importantForAccessibility={open ? 'auto' : 'no-hide-descendants'}
+      style={[
+        {
+          position: 'relative', overflow: 'hidden',
+          height: measured === null ? (open ? undefined : 0) : height,
+          opacity: measured === null ? (open ? 1 : 0) : opacity,
+        },
+        style,
+      ]}
+    >
       <View
-        pointerEvents="none"
-        accessibilityElementsHidden
-        importantForAccessibility="no-hide-descendants"
-        style={{ position: 'absolute', left: 0, right: 0, top: 0, opacity: 0 }}
+        style={
+          measured === null
+            ? undefined
+            : { position: 'absolute', left: 0, right: 0, top: 0 }
+        }
         onLayout={(e) => {
           const h = Math.ceil(e.nativeEvent.layout.height);
+          if (h <= 0) return;
+          // Primeira medição: acerta a altura animada já aqui, antes
+          // do re-render trocar o conteúdo para absoluto — senão um
+          // painel que nasce aberto pisca em altura 0 por um frame.
+          if (firstMeasure.current) {
+            height.setValue(open ? h : 0);
+            opacity.setValue(open ? 1 : 0);
+          }
           setMeasured((m) => (m === h ? m : h));
         }}
       >
         {children}
       </View>
-      {rendered ? (
-        <Animated.View style={{ height, opacity, overflow: 'hidden' }}>
-          {children}
-        </Animated.View>
-      ) : null}
-    </View>
+    </Animated.View>
   );
 }
 
@@ -761,14 +848,19 @@ export function AnimatedCollapse({
  * Seção expansível (Suporte para apps, Segurança dos dados...):
  * título + seta desenhada em círculo suave, abre/recolhe com o padrão
  * único (altura medida + fade). `preview` é um resumo curto visível só
- * enquanto está fechada.
+ * enquanto está fechada — curto de verdade (uma frase), senão o
+ * fechado parece aberto.
  *
- * Sequência sem sobreposição: ao abrir, o resumo recolhe primeiro
- * (160ms) e só então o conteúdo completo expande; ao fechar, o
- * conteúdo recolhe e o resumo volta depois. Antes os dois animavam
- * juntos — o resumo (primeiras frases) e o texto completo (que começa
- * com as mesmas frases) ficavam visíveis ao mesmo tempo, um invadindo
- * o espaço do outro, ainda com um deslocamento vertical extra.
+ * Sincronização (correção da v1.0.6): resumo e conteúdo animam AO
+ * MESMO TEMPO, na mesma duração (300ms) e easing da seta. Antes era
+ * em sequência (resumo recolhia, depois o conteúdo expandia, com
+ * atrasos): a altura total caía até perto de zero e subia de novo,
+ * a seta terminava antes do conteúdo e, como o resumo de Segurança
+ * dos dados tinha quase o mesmo texto do conteúdo completo, o card
+ * parecia ficar aberto com a seta girando e a tela saltando. Agora a
+ * altura total vai direto da altura do resumo para a do conteúdo
+ * (e volta), sem mergulho, sem sobreposição fora do crossfade e com
+ * seta e conteúdo terminando juntos.
  */
 export function Expandable({
   title, children, dark, defaultOpen, preview,
@@ -795,19 +887,11 @@ export function Expandable({
         <CircleArrow open={open} direction="down" dark={dark} />
       </Pressable>
       {preview ? (
-        <AnimatedCollapse
-          open={!open}
-          durationMs={open ? 160 : 220}
-          delayMs={open ? 0 : 170}
-        >
+        <AnimatedCollapse open={!open} durationMs={EXPAND_MS}>
           <Text style={[styles.expandPreview, dark && { color: C.mutD }]}>{preview}</Text>
         </AnimatedCollapse>
       ) : null}
-      <AnimatedCollapse
-        open={open}
-        durationMs={open ? 300 : 220}
-        delayMs={open && preview ? 130 : 0}
-      >
+      <AnimatedCollapse open={open} durationMs={EXPAND_MS}>
         <View style={{ paddingBottom: 18 }}>{children}</View>
       </AnimatedCollapse>
     </View>

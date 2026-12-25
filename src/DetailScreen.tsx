@@ -181,15 +181,24 @@ export function DetailScreen({
   }, [installedMap, others.map((a) => a.id).join(',')]);
   const installedOf = (a: CatalogApp) => (installedMap ?? localInstalled)[a.id];
 
-  // Entrada da página: deslize leve + fade, sem troca brusca de cor.
-  // Ao trocar de aplicativo (recomendação), recomeça do topo limpo.
-  const enter = useState(() => new Animated.Value(0))[0];
+  // Entrada da página quem anima é a camada do App (desliza da
+  // direita ao abrir e volta deslizando ao sair — ir e voltar com a
+  // mesma suavidade). Aqui dentro, só a TROCA de aplicativo pela
+  // recomendação anima (deslize lateral leve + fade, do topo limpo),
+  // sem somar duas animações na primeira abertura.
+  const enter = useState(() => new Animated.Value(1))[0];
+  const firstAppRef = useRef(true);
   useEffect(() => {
     setDetailsOpen(false);
     setGallery(null);
     setDraftStars(null);
     setFormRequest(null);
     scrollRef.current?.scrollTo({ x: 0, y: 0, animated: false });
+    if (firstAppRef.current) {
+      firstAppRef.current = false;
+      enter.setValue(1);
+      return;
+    }
     enter.setValue(isReducedMotion() ? 1 : 0);
     Animated.timing(enter, {
       toValue: 1,
@@ -380,9 +389,16 @@ export function DetailScreen({
     new Set([app.category, meta.chip, 'Grátis'].filter(Boolean) as string[]),
   );
   const noteBlocks = parseReleaseNotes(app.releaseNotes);
-  // Resumo visível fechado: as duas primeiras frases reais do texto.
-  const safetyPreview = meta.safety.split('. ').slice(0, 2).join('. ') +
-    (meta.safety.includes('. ') ? '.' : '');
+  // Resumo visível fechado: só a PRIMEIRA frase real do texto.
+  // Antes eram duas de três frases — quase o texto inteiro — e o
+  // card de Segurança dos dados parecia nunca fechar (a seta girava
+  // e o texto continuava lá). Se o resumo for o texto todo, não há
+  // resumo: fechado é só o título, igual ao Suporte.
+  const safetyFirst = meta.safety.split('. ')[0];
+  const safetyPreview =
+    meta.safety.includes('. ') && safetyFirst.length < meta.safety.length
+      ? `${safetyFirst}.`
+      : undefined;
 
   const infoRows: [string, string][] = [
     ['Versão', app.version ?? '—'],
@@ -418,7 +434,7 @@ export function DetailScreen({
         {
           opacity: enter,
           transform: [{
-            translateY: enter.interpolate({ inputRange: [0, 1], outputRange: [26, 0] }),
+            translateX: enter.interpolate({ inputRange: [0, 1], outputRange: [36, 0] }),
           }],
         },
       ]}

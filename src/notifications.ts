@@ -7,9 +7,10 @@
 //    (mesmo registro de versões notificadas).
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Notifications from 'expo-notifications';
-import { Alert, Platform } from 'react-native';
+import { Platform } from 'react-native';
 import appConfig from '../app.json';
 import { registerPushToken } from './api';
+import { showConfirm } from './dialog';
 import { actionFor } from './installed';
 import type { CatalogApp, InstalledInfo } from './types';
 
@@ -102,15 +103,14 @@ async function ensurePermissionPolite(): Promise<boolean> {
     if (!asked) {
       // Explica antes de pedir, uma única vez.
       await AsyncStorage.setItem(ASKED_KEY, '1').catch(() => {});
-      const ok = await new Promise<boolean>((resolve) => {
-        Alert.alert(
-          'Avisar de versão nova?',
+      // Mesmo diálogo estilizado do resto da loja (sem Alert cinza).
+      const ok = await showConfirm({
+        title: 'Avisar de versão nova?',
+        message:
           'A i3-Store pode te avisar por notificação quando sair uma versão nova dos seus aplicativos. Você pode mudar isso depois nas configurações do celular.',
-          [
-            { text: 'Agora não', style: 'cancel', onPress: () => resolve(false) },
-            { text: 'Pode avisar', onPress: () => resolve(true) },
-          ],
-        );
+        cancelLabel: 'Agora não',
+        confirmLabel: 'Pode avisar',
+        icon: 'bell',
       });
       if (!ok) return false;
     }

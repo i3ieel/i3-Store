@@ -351,6 +351,7 @@ export function SettingsScreen({
   const styles = useMemo(() => makeStyles(C), [C]);
   return (
     <ScrollView
+      style={{ flex: 1 }}
       contentContainerStyle={styles.pageContent}
       showsVerticalScrollIndicator={false}
     >
@@ -464,6 +465,7 @@ export function AppInfoScreen({
 
   return (
     <ScrollView
+      style={{ flex: 1 }}
       contentContainerStyle={styles.pageContent}
       showsVerticalScrollIndicator={false}
     >
@@ -823,6 +825,7 @@ export function PersonalizationScreen({ onBack }: { onBack: () => void }) {
 
   return (
     <ScrollView
+      style={{ flex: 1 }}
       contentContainerStyle={styles.pageContent}
       showsVerticalScrollIndicator={false}
     >

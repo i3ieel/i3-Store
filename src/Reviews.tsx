@@ -2,8 +2,11 @@
 // referência aprovada adaptado ao tema (claro/escuro/festivo): resumo
 // com média e barras reais, carrossel horizontal de comentários
 // espiando o próximo e janela completa com chips de filtro e
-// ordenação. Sem avaliações, fica só o card "Ver todas as avaliações"
-// (nada de card vazio bugado nem botão de avaliar — avaliar é pelas
+// ordenação. O resumo NUNCA some: sem avaliações ele apenas zera
+// (0,0, estrelas vazias, barras vazias, 0 avaliações) com os valores
+// descendo/subindo animados ao apagar/publicar — nada de bloco
+// sumindo e a tela saltando (correção da v1.0.6). Ao lado fica o
+// card "Ver todas as avaliações" (avaliar é pelas
 // estrelas no topo da página; o GitHub do Gabriel mora no Suporte).
 // O carrossel e a janela completa são duas renderizações dos mesmos
 // dados: cada uma tem identidade e handlers próprios (menu, respostas,
@@ -12,7 +15,7 @@
 // rascunho só viram nota ao salvar — fechar sem salvar reverte.
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  ActivityIndicator, Alert, Animated, Easing, Modal, Pressable,
+  ActivityIndicator, Animated, Easing, Modal, Pressable,
   ScrollView, StyleSheet, Text, TextInput, View, useWindowDimensions,
 } from 'react-native';
 import {
@@ -24,6 +27,7 @@ import {
   CollapseOut, DotsIcon, PressScale, Sheet, SortIcon, Stars, animateLayout,
   isReducedMotion,
 } from './components';
+import { showConfirm, showInfo } from './dialog';
 import type { CloudUser } from './firebase';
 import { useTheme, type Palette } from './theme';
 import type { AppStats, CatalogApp, Review, StatsReloadResult } from './types';
@@ -67,7 +71,49 @@ const isLoginError = (e: any) => {
   return code.includes('login-required') || code.includes('invalid-login');
 };
 
-/** Barra da distribuição enchendo suave até o valor real. */
+/**
+ * Número do resumo contando suave até o valor real: publicar faz a
+ * média/contagem subir, apagar a última faz descer até zero — o
+ * bloco fica no lugar, só os valores zeram (sem salto de layout).
+ * Na primeira aparição também sobe de 0 até o valor real.
+ */
+function AnimatedNumber({
+  value, format, style,
+}: {
+  value: number;
+  format: (v: number) => string;
+  style?: any;
+}) {
+  const anim = useState(() => new Animated.Value(0))[0];
+  const [shown, setShown] = useState(0);
+  const first = useRef(true);
+  useEffect(() => {
+    const id = anim.addListener(({ value: v }) => setShown(v));
+    return () => anim.removeListener(id);
+  }, [anim]);
+  useEffect(() => {
+    const fromZero = first.current;
+    first.current = false;
+    if (isReducedMotion()) {
+      anim.setValue(value);
+      setShown(value);
+      return;
+    }
+    Animated.timing(anim, {
+      toValue: value,
+      duration: fromZero && value === 0 ? 0 : 620,
+      easing: Easing.inOut(Easing.cubic),
+      useNativeDriver: false,
+    }).start();
+  }, [value, anim]);
+  return <Text style={style}>{format(shown)}</Text>;
+}
+
+const fmtAvg = (v: number) =>
+  (Math.round(v * 10) / 10).toFixed(1).replace('.', ',');
+const fmtCount = (v: number) => String(Math.round(v));
+
+/** Barra da distribuição enchendo/esvaziando suave até o valor real. */
 function DistBar({ pct, index }: { pct: number; index: number }) {
   const { C } = useTheme();
   const styles = useMemo(() => makeStyles(C, false), [C]);
@@ -524,11 +570,16 @@ export function Reviews({
     }
   }
 
-  function confirmDeleteReview() {
-    Alert.alert('Apagar sua avaliação?', 'Ela some da loja, junto com respostas e votos ligados a ela.', [
-      { text: 'Cancelar', style: 'cancel' },
-      { text: 'Apagar', style: 'destructive', onPress: () => void doDeleteReview() },
-    ]);
+  async function confirmDeleteReview() {
+    const ok = await showConfirm({
+      title: 'Apagar sua avaliação?',
+      message: 'Ela some da loja, junto com respostas e votos ligados a ela.',
+      cancelLabel: 'Cancelar',
+      confirmLabel: 'Apagar',
+      destructive: true,
+      icon: 'trash',
+    });
+    if (ok) void doDeleteReview();
   }
 
   async function doDeleteReview() {
@@ -543,16 +594,17 @@ export function Reviews({
         deleteReview(app.id),
       ]);
       // Some da tela já a partir da confirmação e não ressuscita se
-      // a releitura ainda vier velha (cache/KV). Sem avaliações,
-      // fica o card "Ver todas as avaliações" — sem estado vazio
-      // bugado.
-      animateLayout();
+      // a releitura ainda vier velha (cache/KV). O resumo de notas
+      // não some: os valores descem animados até zerar e o card
+      // "Ver todas as avaliações" continua no carrossel — sem
+      // LayoutAnimation aqui, que brigaria com essas animações e
+      // faria a tela saltar.
       onDeletedReview(result.id);
       setDeletingReview(false);
       void reload({ fresh: true }).catch(() => {});
     } catch (e) {
       setDeletingReview(false); // reabre do mesmo jeito
-      Alert.alert('Avaliação', friendlyApiError(e));
+      void showInfo('Avaliação', friendlyApiError(e));
     }
   }
 
@@ -590,7 +642,7 @@ export function Reviews({
             delete next[r.id];
             return next;
           });
-          Alert.alert('Voto', friendlyApiError(e));
+          void showInfo('Voto', friendlyApiError(e));
         }
       } finally {
         if (voteSeqRef.current[r.id] === seq) {
@@ -637,7 +689,7 @@ export function Reviews({
         pendingRef.current = { kind: 'replySubmit', scope, reviewId: r.id, at: Date.now() };
         onRequireLogin();
       } else {
-        Alert.alert('Comentário', friendlyApiError(e));
+        void showInfo('Comentário', friendlyApiError(e));
       }
     } finally {
       replyBusyRef.current = false;
@@ -645,11 +697,16 @@ export function Reviews({
     }
   }
 
-  function confirmDeleteReply(replyId: string) {
-    Alert.alert('Apagar seu comentário?', 'Ele some desta conversa.', [
-      { text: 'Cancelar', style: 'cancel' },
-      { text: 'Apagar', style: 'destructive', onPress: () => void doDeleteReply(replyId) },
-    ]);
+  async function confirmDeleteReply(replyId: string) {
+    const ok = await showConfirm({
+      title: 'Apagar seu comentário?',
+      message: 'Ele some desta conversa.',
+      cancelLabel: 'Cancelar',
+      confirmLabel: 'Apagar',
+      destructive: true,
+      icon: 'trash',
+    });
+    if (ok) void doDeleteReply(replyId);
   }
 
   async function doDeleteReply(replyId: string) {
@@ -660,7 +717,7 @@ export function Reviews({
       setDeletingReplies((ids) => ids.filter((id) => id !== replyId));
     } catch (e) {
       setDeletingReplies((ids) => ids.filter((id) => id !== replyId));
-      Alert.alert('Comentário', friendlyApiError(e));
+      void showInfo('Comentário', friendlyApiError(e));
     }
   }
 
@@ -717,7 +774,7 @@ export function Reviews({
                 style={styles.menuItem}
                 onPress={() => {
                   setMenuFor((m) => ({ ...m, [scope]: null }));
-                  confirmDeleteReview();
+                  void confirmDeleteReview();
                 }}
               >
                 <Text style={[styles.menuTxt, { color: C.danger }]}>Apagar minha avaliação</Text>
@@ -779,7 +836,7 @@ export function Reviews({
                       >
                         <Text style={styles.replyLink}>Editar</Text>
                       </Pressable>
-                      <Pressable onPress={() => confirmDeleteReply(rp.id)} hitSlop={6}>
+                      <Pressable onPress={() => void confirmDeleteReply(rp.id)} hitSlop={6}>
                         <Text style={[styles.replyLink, { color: C.danger }]}>Apagar</Text>
                       </Pressable>
                     </View>
@@ -965,38 +1022,37 @@ export function Reviews({
       </Text>
 
       {!stats ? (
-        <ActivityIndicator color={C.green} style={{ marginVertical: 18 }} />
-      ) : stats.ratingCount === 0 ? (
-        // Sem avaliações (inclusive logo depois de apagar a última):
-        // fica o card "Ver todas as avaliações", igual ao do fim do
-        // carrossel — nada de card vazio bugado. Para avaliar, as
-        // estrelas no topo da página.
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          nestedScrollEnabled
-          directionalLockEnabled
-          keyboardShouldPersistTaps="handled"
-          style={styles.carousel}
-          contentContainerStyle={styles.carouselContent}
-        >
-          <PressScale
-            onPress={openFull}
-            accessibilityLabel="Ver todas as avaliações"
-            style={[styles.seeAllCard, { width: cardW }]}
-          >
-            <CircleArrow size={46} />
-            <Text style={styles.seeAllTxt}>Ver todas as avaliações</Text>
-          </PressScale>
-        </ScrollView>
+        // Carregando: reserva a altura do resumo + carrossel para a
+        // página não saltar quando os dados chegarem.
+        <View style={{ minHeight: 348, justifyContent: 'center' }}>
+          <ActivityIndicator color={C.green} />
+        </View>
       ) : (
         <>
+          {/* Resumo SEMPRE presente (v1.0.6): sem avaliações ele só
+              zera — média 0,0 contando para baixo, estrelas
+              esvaziando em cascata, barras descendo e contagens
+              zerando — mantendo card/estrutura e a altura. Publicar
+              faz os mesmos valores subirem/preencherem. Nada de
+              bloco sumindo e a tela saltando ao apagar a última. */}
           <View style={styles.summary}>
             <View style={{ alignItems: 'center', minWidth: 92 }}>
-              <Text style={styles.avg}>{stats.ratingAvg.toFixed(1).replace('.', ',')}</Text>
-              <Stars value={stats.ratingAvg} size={16} />
+              <AnimatedNumber
+                value={stats.ratingCount > 0 ? stats.ratingAvg : 0}
+                format={fmtAvg}
+                style={styles.avg}
+              />
+              <Stars
+                value={stats.ratingCount > 0 ? stats.ratingAvg : 0}
+                size={16}
+              />
               <Text style={styles.count}>
-                {stats.ratingCount} avaliaç{stats.ratingCount === 1 ? 'ão' : 'ões'}
+                <AnimatedNumber
+                  value={stats.ratingCount}
+                  format={fmtCount}
+                  style={styles.count}
+                />
+                {' avaliaç'}{stats.ratingCount === 1 ? 'ão' : 'ões'}
               </Text>
             </View>
             <View style={{ flex: 1, gap: 5 }}>
@@ -1007,14 +1063,21 @@ export function Reviews({
                   <View key={n} style={styles.distRow}>
                     <Text style={styles.distLabel}>{n}</Text>
                     <DistBar pct={pct} index={i} />
-                    <Text style={styles.distCount}>{c}</Text>
+                    <AnimatedNumber
+                      value={c}
+                      format={fmtCount}
+                      style={styles.distCount}
+                    />
                   </View>
                 );
               })}
             </View>
           </View>
 
-          {/* Carrossel de comentários: encaixe suave espiando o próximo */}
+          {/* Carrossel de comentários: encaixe suave espiando o
+              próximo. Sem avaliações, fica só o card "Ver todas as
+              avaliações" (como na v1.0.5), no mesmo lugar — apagar
+              a última encolhe o card dela e este continua aqui. */}
           <ScrollView
             horizontal
             showsHorizontalScrollIndicator={false}
@@ -1034,7 +1097,11 @@ export function Reviews({
             <PressScale
               onPress={openFull}
               accessibilityLabel="Ver todas as avaliações"
-              style={styles.seeAllCard}
+              style={
+                carouselReviews.length === 0
+                  ? [styles.seeAllCard, { width: cardW }]
+                  : styles.seeAllCard
+              }
             >
               <CircleArrow size={46} />
               <Text style={styles.seeAllTxt}>Ver todas as avaliações</Text>
@@ -1082,7 +1149,7 @@ export function Reviews({
                   return (
                     <PressScale
                       key={String(f.key)}
-                      onPress={() => setFilter(f.key)}
+                      onPress={() => { animateLayout(); setFilter(f.key); }}
                       accessibilityLabel={`Filtrar: ${f.label}`}
                       accessibilityState={{ selected: on }}
                       style={[styles.chip, on && styles.chipOn]}
@@ -1119,6 +1186,7 @@ export function Reviews({
                         key={s.key}
                         style={styles.menuItem}
                         onPress={() => {
+                          animateLayout();
                           setSort(s.key);
                           setSortOpen(false);
                         }}
@@ -1158,7 +1226,7 @@ export function Reviews({
                   </Text>
                   <PressScale
                     style={styles.clearFilterBtn}
-                    onPress={() => setFilter('all')}
+                    onPress={() => { animateLayout(); setFilter('all'); }}
                   >
                     <Text style={styles.clearFilterTxt}>Ver todas</Text>
                   </PressScale>
@@ -1235,7 +1303,7 @@ export function Reviews({
           </View>
         </View>
         {mine ? (
-          <Pressable onPress={confirmDeleteReview} style={{ marginTop: 18 }} hitSlop={6}>
+          <Pressable onPress={() => void confirmDeleteReview()} style={{ marginTop: 18 }} hitSlop={6}>
             <Text style={styles.deleteTxt}>Apagar minha avaliação</Text>
           </Pressable>
         ) : null}

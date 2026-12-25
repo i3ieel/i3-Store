@@ -38,8 +38,20 @@ e mesmas avaliações/comentários da loja no site
   (`/api/stats?fresh=1`, sem o cache de 60s do servidor) até o
   servidor devolvê-la — salva de primeira, sem depender da
   consistência eventual do KV. Apagar idem: some já e não ressuscita
-  em leitura velha; sem avaliações fica o card "Ver todas as
+  em leitura velha; sem avaliações o resumo de notas apenas zera
+  animado (média 0,0, estrelas e barras vazias, 0 avaliações) sem
+  sumir nem fazer a tela saltar, e fica o card "Ver todas as
   avaliações". Avaliar é pelas estrelas no topo da página.
+  Confirmações e avisos usam diálogo próprio estilizado no tema
+  (`src/dialog.tsx`, fila imperativa `showConfirm`/`showInfo`,
+  voltar do Android = cancelar) — nada do Alert cinza padrão.
+  Navegação anima nos dois sentidos: página do aplicativo e
+  Configurações deslizam ao abrir e ao voltar, subpáginas e abas
+  deslizam na direção da navegação e folhas/janelas fecham
+  animadas, sempre respeitando "reduzir movimento". Expansíveis
+  (Segurança dos dados, Suporte, Seus aplicativos) animam seta e
+  conteúdo juntos, na mesma duração, com o conteúdo numa cópia só
+  medida dentro do container clipado (`AnimatedCollapse`).
 - **Versão nova**: ao abrir, ao voltar e em conferência silenciosa com a
   loja aberta, compara instalado × catálogo e avisa por notificação, uma
   vez por versão. Para a própria i3-Store, a bolinha-guia dourada
@@ -86,8 +98,9 @@ Keystore e senhas, nunca.
 
 - `App.tsx` — início (destaque + Em breve discreto), buscar e conta ("Seus aplicativos" expansível), navegação e orquestração.
 - `src/DetailScreen.tsx` — página do aplicativo + Detalhes (sobre, novidades em tópicos, dados do app), Suporte para apps com o card do GitHub dentro e recomendações em carrossel sem a i3-Store.
-- `src/Reviews.tsx` — notas e avaliações: resumo com barras reais, carrossel de comentários, janela completa com filtros/ordenação, respostas e votos (identidades separadas por renderização).
-- `src/DownloadSheet.tsx` — download com progresso real + instalação.
+- `src/Reviews.tsx` — notas e avaliações: resumo com barras reais que zera animado sem sumir, carrossel de comentários, janela completa com filtros/ordenação, respostas e votos (identidades separadas por renderização).
+- `src/DownloadSheet.tsx` — download com progresso real + instalação (fecha deslizando).
+- `src/dialog.tsx` — diálogo de confirmação/aviso estilizado no tema (substitui o Alert padrão).
 - `src/Gallery.tsx` — capturas em tela cheia com fade/escala (deslizar, pinçar, duplo toque); toque curto detectado no fim do toque para abrir de primeira dentro do carrossel aninhado.
 - `src/api.ts` — catálogo (com cache offline), estatísticas e avaliações.
 - `src/firebase.ts` — login com Google.
