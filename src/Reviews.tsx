@@ -69,6 +69,44 @@ function DistBar({ pct, index }: { pct: number; index: number }) {
   );
 }
 
+
+/**
+ * Mãozinha desenhada (sem emoji): vazada (só contorno) sem voto e
+ * preenchida com cor ao votar — verde no like, vermelho no dislike.
+ */
+function ThumbIcon({ kind, filled }: { kind: 'up' | 'down'; filled: boolean }) {
+  const color = kind === 'up' ? C.green : C.danger;
+  const part = {
+    position: 'absolute' as const,
+    borderWidth: 1.8,
+    borderColor: filled ? color : C.mut,
+    backgroundColor: filled ? color : 'transparent',
+  };
+  return (
+    <View
+      style={{
+        width: 24, height: 24,
+        transform: [{ rotate: kind === 'down' ? '180deg' : '0deg' }],
+      }}
+    >
+      {/* pulso */}
+      <View style={[part, { left: 1, top: 11, width: 6, height: 11, borderRadius: 2 }]} />
+      {/* mão fechada */}
+      <View style={[part, { left: 8, top: 10, width: 14, height: 12, borderRadius: 4 }]} />
+      {/* polegar para cima */}
+      <View
+        style={[
+          part,
+          {
+            left: 8, top: 0, width: 7, height: 13, borderRadius: 4,
+            transform: [{ rotate: '-16deg' }],
+          },
+        ]}
+      />
+    </View>
+  );
+}
+
 /** Polegar de voto com pop ao votar/desvotar. */
 function ThumbButton({
   kind, count, voted, onPress,
@@ -95,13 +133,20 @@ function ThumbButton({
       accessibilityRole="button"
       accessibilityState={{ selected: voted }}
       accessibilityLabel={kind === 'up' ? 'Achei útil' : 'Não achei útil'}
-      style={[styles.thumbBtn, voted && styles.thumbOn]}
+      style={styles.thumbBtn}
     >
-      <Animated.Text style={{ fontSize: 17, transform: [{ scale }] }}>
-        {kind === 'up' ? '👍' : '👎'}
-      </Animated.Text>
+      <Animated.View style={{ transform: [{ scale }] }}>
+        <ThumbIcon kind={kind} filled={voted} />
+      </Animated.View>
       {count !== undefined ? (
-        <Text style={[styles.thumbCount, voted && { color: C.green }]}>{count}</Text>
+        <Text
+          style={[
+            styles.thumbCount,
+            voted && { color: kind === 'up' ? C.green : C.danger },
+          ]}
+        >
+          {count}
+        </Text>
       ) : null}
     </Pressable>
   );
@@ -554,6 +599,7 @@ export function Reviews({
             />
             <ThumbButton
               kind="down"
+              count={r.helpfulDown}
               voted={r.myVote === 'down'}
               onPress={() => void vote(r, 'down')}
             />
@@ -575,23 +621,19 @@ export function Reviews({
         ) : null}
         <View style={styles.usefulRow}>
           <Text style={styles.usefulQ}>Você achou este comentário útil?</Text>
-          <View style={{ flexDirection: 'row', gap: 8 }}>
-            {(['up', 'down'] as const).map((v) => {
-              const on = r.myVote === v;
-              return (
-                <PressScale
-                  key={v}
-                  onPress={() => void vote(r, v)}
-                  accessibilityLabel={v === 'up' ? 'Sim, achei útil' : 'Não achei útil'}
-                  accessibilityState={{ selected: on }}
-                  style={[styles.yesNoBtn, on && styles.yesNoOn]}
-                >
-                  <Text style={[styles.yesNoTxt, on && { color: '#fff' }]}>
-                    {v === 'up' ? 'Sim' : 'Não'}
-                  </Text>
-                </PressScale>
-              );
-            })}
+          <View style={{ flexDirection: 'row', gap: 6, alignItems: 'center' }}>
+            <ThumbButton
+              kind="up"
+              count={r.helpfulUp}
+              voted={r.myVote === 'up'}
+              onPress={() => void vote(r, 'up')}
+            />
+            <ThumbButton
+              kind="down"
+              count={r.helpfulDown}
+              voted={r.myVote === 'down'}
+              onPress={() => void vote(r, 'down')}
+            />
           </View>
         </View>
         <Pressable onPress={() => startReply('full', r)} hitSlop={6}>
@@ -678,18 +720,14 @@ export function Reviews({
         </>
       )}
 
-      <View style={{ alignItems: 'center' }}>
-        <PressScale style={styles.rateBtn} onPress={() => openForm()}>
-          <Text style={styles.rateBtnTxt}>
-            {mine ? 'Editar sua avaliação' : 'Avaliar este aplicativo'}
-          </Text>
-        </PressScale>
-      </View>
-      {mine ? (
-        <Text style={styles.mineHint}>
-          Sua avaliação: {mine.stars} estrela{mine.stars > 1 ? 's' : ''}
-          {mine.text ? ` — “${mine.text}”` : ''}
-        </Text>
+      {/* Sem avaliação própria: convite para avaliar. Com avaliação, a
+          edição fica nos três pontinhos do card e nas estrelas do topo. */}
+      {!mine ? (
+        <View style={{ alignItems: 'center' }}>
+          <PressScale style={styles.rateBtn} onPress={() => openForm()}>
+            <Text style={styles.rateBtnTxt}>Avaliar este aplicativo</Text>
+          </PressScale>
+        </View>
       ) : null}
 
       {/* Janela completa de comentários (deslize lateral) */}
@@ -933,19 +971,10 @@ const styles = StyleSheet.create({
   },
   usefulQ: { color: C.mut, fontSize: 13.5, flexShrink: 1 },
   thumbBtn: {
-    flexDirection: 'row', alignItems: 'center', gap: 5, borderWidth: 1,
-    borderColor: C.lineL, borderRadius: 16, paddingHorizontal: 10, paddingVertical: 5,
-    backgroundColor: C.white,
+    flexDirection: 'row', alignItems: 'center', gap: 5,
+    paddingHorizontal: 6, paddingVertical: 4,
   },
-  thumbOn: { backgroundColor: C.greenSoft, borderColor: C.green },
   thumbCount: { color: C.ink, fontSize: 13.5, fontWeight: '700' },
-  yesNoBtn: {
-    borderWidth: 1, borderColor: C.lineL, borderRadius: 16,
-    paddingHorizontal: 18, paddingVertical: 7, backgroundColor: C.white,
-    alignItems: 'center', justifyContent: 'center',
-  },
-  yesNoOn: { backgroundColor: C.green, borderColor: C.green },
-  yesNoTxt: { color: C.ink, fontSize: 13.5, fontWeight: '700' },
   helpfulCount: { color: C.mut, fontSize: 13, marginTop: 12 },
   menuCard: {
     backgroundColor: C.white, borderWidth: 1, borderColor: C.lineL, borderRadius: 16,
@@ -974,7 +1003,6 @@ const styles = StyleSheet.create({
     alignItems: 'center', justifyContent: 'center', paddingHorizontal: 30,
   },
   rateBtnTxt: { color: C.green, fontWeight: '700', fontSize: 15.5 },
-  mineHint: { color: C.mut, fontSize: 13.5, marginTop: 10, textAlign: 'center' },
   fullRoot: {
     flex: 1, backgroundColor: C.white, elevation: 12,
     shadowColor: '#063d2e', shadowOpacity: 0.3, shadowRadius: 24,

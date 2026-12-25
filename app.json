@@ -14,7 +14,7 @@
         "android.permission.POST_NOTIFICATIONS",
         "android.permission.REQUEST_INSTALL_PACKAGES"
       ],
-      "versionCode": 3
+      "versionCode": 4
     },
     "icon": "./assets/icon.png",
     "ios": {
@@ -47,6 +47,6 @@
     "scheme": "i3store",
     "slug": "i3-store",
     "userInterfaceStyle": "light",
-    "version": "1.0.2"
+    "version": "1.0.3"
   }
 }

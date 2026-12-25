@@ -1,5 +1,17 @@
 # Novidades da i3-Store
 
+## 1.0.3
+
+### Adicionado
+
+- Card de nova versão na tela inicial, do mesmo jeito do Minha Escala: quando um aplicativo instalado tiver versão nova, o card mostra a versão, o botão de baixar, a barra de progresso real do download e o botão de instalar, tudo sem sair da tela inicial.
+- Card "O que mudou" ao abrir a nova versão da i3-Store, com as mudanças da versão instalada, mostrado uma vez por versão.
+
+### Melhorado
+
+- Like e dislike nos comentários mais simples: mãozinhas vazadas que ficam preenchidas e com cor ao votar (verde no like, vermelho no dislike), no carrossel e na janela completa de comentários.
+- Removido o botão "Editar sua avaliação" da página do aplicativo, já que a mesma opção fica nos três pontinhos do card de comentário e nas estrelas.
+
 ## 1.0.2
 
 ### Adicionado

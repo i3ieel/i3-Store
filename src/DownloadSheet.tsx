@@ -1,18 +1,17 @@
-// Fluxo de download/instalação (prévia 3, claro): progresso REAL %/MB do
-// arquivo baixado dentro da i3-Store, cancelar, e instalação pelo
-// instalador do Android (que sempre pede a confirmação do usuário).
-import * as FileSystem from 'expo-file-system/legacy';
-import * as IntentLauncher from 'expo-intent-launcher';
-import React, { useEffect, useRef, useState } from 'react';
+// Folha de download/instalação da página do aplicativo: usa o estado
+// compartilhado de src/downloads.ts (o mesmo do card da tela inicial),
+// progresso REAL %/MB, cancelar e instalação pelo instalador do Android.
+// Fechar a folha não cancela: o download continua e o card da tela
+// inicial mostra o mesmo progresso.
+import React, { useEffect, useState } from 'react';
 import { ActivityIndicator, Animated, Pressable, StyleSheet, Text, View } from 'react-native';
-import { apkDownloadUrl } from './api';
 import { AppIcon, PressScale, Sheet, isReducedMotion } from './components';
-import { idToken } from './firebase';
+import {
+  cancelDownload, installDownload, openInstallPermission, startDownload, useDownloads,
+} from './downloads';
 import { C } from './theme';
 import type { CatalogApp } from './types';
 import { fmtMB } from './utils';
-
-type Stage = 'downloading' | 'ready' | 'installing' | 'error' | 'cancelled';
 
 export function DownloadSheet({
   app, onClose, onDone,
@@ -21,139 +20,19 @@ export function DownloadSheet({
   onClose: () => void;
   onDone: () => void;
 }) {
-  const [stage, setStage] = useState<Stage>('downloading');
-  const [written, setWritten] = useState(0);
-  const [total, setTotal] = useState<number | null>(null);
-  const [error, setError] = useState('');
-  const taskRef = useRef<FileSystem.DownloadResumable | null>(null);
-  const fileUriRef = useRef<string | null>(null);
-  const cancelledRef = useRef(false);
-  const lastShownRef = useRef(-1);
+  const downloads = useDownloads();
+  const state = app ? downloads[app.id] : undefined;
+  const stage = state?.stage ?? 'downloading';
+  const written = state?.written ?? 0;
+  const total = state?.total ?? app?.sizeBytes ?? null;
+  const error = state?.error ?? '';
   // Barra suave entre os valores REAIS de bytes (nunca inventa progresso).
   const barAnim = useState(() => new Animated.Value(0))[0];
 
   useEffect(() => {
-    if (!app) return;
-    cancelledRef.current = false;
-    lastShownRef.current = -1;
-    setStage('downloading');
-    setWritten(0);
-    setTotal(app.sizeBytes);
-    setError('');
-    void start(app);
-    return () => {
-      cancelledRef.current = true;
-      taskRef.current?.cancelAsync().catch(() => {});
-      taskRef.current = null;
-    };
+    if (app) void startDownload(app);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [app?.id]);
-
-  async function start(target: CatalogApp) {
-    const url = apkDownloadUrl(target);
-    if (!url || !FileSystem.cacheDirectory) {
-      setError('Este aplicativo ainda não tem arquivo para baixar.');
-      setStage('error');
-      return;
-    }
-    const token = await idToken();
-    if (!token) {
-      setError('Entre com sua conta Google para baixar.');
-      setStage('error');
-      return;
-    }
-    const fileUri = `${FileSystem.cacheDirectory}${target.apkName || `${target.id}.apk`}`;
-    fileUriRef.current = fileUri;
-    try {
-      await FileSystem.deleteAsync(fileUri, { idempotent: true }).catch(() => {});
-      const task = FileSystem.createDownloadResumable(
-        url,
-        fileUri,
-        { headers: { Authorization: `Bearer ${token}` } },
-        ({ totalBytesWritten, totalBytesExpectedToWrite }) => {
-          if (cancelledRef.current) return;
-          const tot =
-            totalBytesExpectedToWrite > 0 ? totalBytesExpectedToWrite : target.sizeBytes;
-          if (
-            totalBytesWritten - lastShownRef.current >= 64 * 1024 ||
-            (tot !== null && totalBytesWritten >= tot)
-          ) {
-            lastShownRef.current = totalBytesWritten;
-            setWritten(totalBytesWritten);
-            setTotal(tot);
-          }
-        },
-      );
-      taskRef.current = task;
-      const result = await task.downloadAsync();
-      taskRef.current = null;
-      if (cancelledRef.current) return;
-      if (!result) throw new Error('cancelled');
-      if (result.status !== 200) throw new Error(`http-${result.status}`);
-      const info = await FileSystem.getInfoAsync(fileUri);
-      const size = info.exists && 'size' in info ? info.size : 0;
-      if (!size || size < 100 * 1024) throw new Error('incomplete');
-      if (target.sizeBytes && size !== target.sizeBytes) throw new Error('incomplete');
-      setWritten(size);
-      setTotal(size);
-      setStage('ready');
-    } catch (e: any) {
-      taskRef.current = null;
-      await FileSystem.deleteAsync(fileUri, { idempotent: true }).catch(() => {});
-      if (cancelledRef.current) return;
-      const code = String(e?.message ?? '');
-      setError(
-        code.includes('401') || code.includes('403')
-          ? 'Sua sessão expirou. Entre de novo e tente outra vez.'
-          : 'O download não terminou. Confira a internet e tente de novo.',
-      );
-      setStage('error');
-    }
-  }
-
-  async function cancel() {
-    cancelledRef.current = true;
-    try {
-      await taskRef.current?.cancelAsync();
-    } catch {}
-    taskRef.current = null;
-    if (fileUriRef.current) {
-      await FileSystem.deleteAsync(fileUriRef.current, { idempotent: true }).catch(() => {});
-    }
-    setStage('cancelled');
-  }
-
-  async function install() {
-    const fileUri = fileUriRef.current;
-    if (!fileUri) return;
-    setStage('installing');
-    setError('');
-    try {
-      const contentUri = await FileSystem.getContentUriAsync(fileUri);
-      await IntentLauncher.startActivityAsync('android.intent.action.VIEW', {
-        data: contentUri,
-        type: 'application/vnd.android.package-archive',
-        flags: 1 | 268435456, // GRANT_READ_URI_PERMISSION | ACTIVITY_NEW_TASK
-      });
-      // O Android mostra a confirmação; ao voltar, a loja relê o instalado.
-      onDone();
-      onClose();
-    } catch {
-      setError(
-        'O Android não abriu o instalador. Na primeira vez ele pede permissão para a i3-Store instalar aplicativos — permita abaixo e toque em Instalar de novo.',
-      );
-      setStage('ready');
-    }
-  }
-
-  async function openInstallPermission() {
-    try {
-      await IntentLauncher.startActivityAsync(
-        IntentLauncher.ActivityAction.MANAGE_UNKNOWN_APP_SOURCES,
-        { data: 'package:com.gabriel.i3store' },
-      );
-    } catch {}
-  }
 
   const pct = total && total > 0 ? Math.min(100, Math.floor((written / total) * 100)) : null;
   useEffect(() => {
@@ -166,8 +45,16 @@ export function DownloadSheet({
 
   if (!app) return null;
 
+  async function install() {
+    const ok = await installDownload(app!);
+    if (ok) {
+      onDone();
+      onClose();
+    }
+  }
+
   return (
-    <Sheet visible onClose={stage === 'downloading' ? () => void cancel().then(onClose) : onClose} title="Baixar aplicativo">
+    <Sheet visible onClose={onClose} title="Baixar aplicativo">
       <View style={styles.head}>
         <AppIcon app={app} size={72} />
         <View style={{ flex: 1 }}>
@@ -175,7 +62,11 @@ export function DownloadSheet({
           <Text style={styles.sub}>
             {stage === 'ready' || stage === 'installing'
               ? 'Download concluído, pronto para instalar'
-              : 'Baixando dentro da i3-Store…'}
+              : stage === 'cancelled'
+                ? 'Download cancelado'
+                : stage === 'error'
+                  ? 'O download não terminou'
+                  : 'Baixando dentro da i3-Store…'}
           </Text>
           <Text style={styles.sub2}>
             Versão {app.version ?? '—'}
@@ -216,7 +107,7 @@ export function DownloadSheet({
         <View style={{ flex: 1 }}>
           <PressScale
             style={styles.btnOutline}
-            onPress={stage === 'downloading' ? () => void cancel() : onClose}
+            onPress={stage === 'downloading' ? () => void cancelDownload(app.id) : onClose}
           >
             <Text style={styles.btnOutlineTxt}>
               {stage === 'downloading' ? 'Cancelar' : 'Fechar'}
@@ -224,17 +115,23 @@ export function DownloadSheet({
           </PressScale>
         </View>
         <View style={{ flex: 1 }}>
-          <PressScale
-            style={[styles.btnMain, stage !== 'ready' && styles.btnDisabled]}
-            onPress={() => void install()}
-            disabled={stage !== 'ready'}
-          >
-            {stage === 'installing' ? (
-              <ActivityIndicator color="#fff" />
-            ) : (
-              <Text style={styles.btnMainTxt}>Instalar</Text>
-            )}
-          </PressScale>
+          {stage === 'error' || stage === 'cancelled' ? (
+            <PressScale style={styles.btnMain} onPress={() => void startDownload(app)}>
+              <Text style={styles.btnMainTxt}>Tentar de novo</Text>
+            </PressScale>
+          ) : (
+            <PressScale
+              style={[styles.btnMain, stage !== 'ready' && styles.btnDisabled]}
+              onPress={() => void install()}
+              disabled={stage !== 'ready'}
+            >
+              {stage === 'installing' ? (
+                <ActivityIndicator color="#fff" />
+              ) : (
+                <Text style={styles.btnMainTxt}>Instalar</Text>
+              )}
+            </PressScale>
+          )}
         </View>
       </View>
 

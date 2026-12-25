@@ -6,8 +6,8 @@ import * as Notifications from 'expo-notifications';
 import { StatusBar } from 'expo-status-bar';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  ActivityIndicator, Alert, AppState, BackHandler, Pressable, RefreshControl,
-  ScrollView, StyleSheet, Text, TextInput, View,
+  ActivityIndicator, Alert, Animated, AppState, BackHandler, Easing, Pressable,
+  RefreshControl, ScrollView, StyleSheet, Text, TextInput, View,
 } from 'react-native';
 import { loadCatalog } from './src/api';
 import {
@@ -15,6 +15,10 @@ import {
   PressScale, Sheet,
 } from './src/components';
 import { DetailScreen } from './src/DetailScreen';
+import {
+  cancelDownload, clearDownload, installDownload, openInstallPermission,
+  startDownload, useDownloads,
+} from './src/downloads';
 import { DownloadSheet } from './src/DownloadSheet';
 import {
   friendlyAuthError, signInWithGoogle, signOutAll, watchAuth, type CloudUser,
@@ -22,9 +26,14 @@ import {
 import { actionFor, nativeAvailable, openInstalledApp, refreshInstalled } from './src/installed';
 import { metaOf } from './src/meta';
 import { notifyUpdates } from './src/notifications';
+import { isReducedMotion } from './src/components';
 import { C } from './src/theme';
+import { fmtMB, parseReleaseNotes } from './src/utils';
+import {
+  BUNDLED_NOTES, CURRENT_VERSION, markWhatsNewSeen, shouldShowWhatsNew,
+} from './src/whatsnew';
 import type { Catalog, CatalogApp, InstalledInfo } from './src/types';
-import { fmtDate, norm } from './src/utils';
+import { cmpVersion, fmtDate, norm } from './src/utils';
 
 type Tab = 'home' | 'search' | 'account';
 
@@ -43,6 +52,9 @@ export default function App() {
   const [pendingDownload, setPendingDownload] = useState<CatalogApp | null>(null);
   const [downloadApp, setDownloadApp] = useState<CatalogApp | null>(null);
   const [accountAppsOpen, setAccountAppsOpen] = useState(false);
+  const [whatsNewOpen, setWhatsNewOpen] = useState(false);
+  const [pendingHome, setPendingHome] = useState(false);
+  const downloads = useDownloads();
   // Voltar interno da página do aplicativo (Detalhes) tem prioridade.
   const detailBackRef = useRef<(() => boolean) | null>(null);
   const catalogRef = useRef<Catalog | null>(null);
@@ -66,6 +78,8 @@ export default function App() {
   useEffect(() => {
     void refreshAll();
     const unsub = watchAuth(setUser);
+    // "O que mudou": uma vez ao abrir a versão nova instalada.
+    void shouldShowWhatsNew().then(setWhatsNewOpen);
     return unsub;
   }, [refreshAll]);
 
@@ -106,21 +120,38 @@ export default function App() {
     return () => sub.remove();
   }, [downloadApp, loginOpen, selectedId, tab]);
 
+  // Instalou (pela home ou pela página): o card/estado de download some.
+  useEffect(() => {
+    for (const app of apps) {
+      const info = installed[app.id];
+      if (
+        info?.installed && info.versionName && app.version &&
+        cmpVersion(info.versionName, app.version) >= 0 &&
+        downloads[app.id]
+      ) {
+        clearDownload(app.id);
+      }
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [apps, installed]);
+
   const doLogin = useCallback(async () => {
     setLoginBusy(true);
     try {
       await signInWithGoogle();
       setLoginOpen(false);
       if (pendingDownload) {
-        setDownloadApp(pendingDownload);
+        if (pendingHome) void startDownload(pendingDownload);
+        else setDownloadApp(pendingDownload);
         setPendingDownload(null);
+        setPendingHome(false);
       }
     } catch (e) {
       Alert.alert('Entrar', friendlyAuthError(e));
     } finally {
       setLoginBusy(false);
     }
-  }, [pendingDownload]);
+  }, [pendingDownload, pendingHome]);
 
   const requireLogin = useCallback((after?: CatalogApp) => {
     if (after) setPendingDownload(after);
@@ -186,6 +217,190 @@ export default function App() {
         ? `Catálogo de ${fmtDate(catalog.generatedAt)} (cache do servidor).`
         : null;
 
+
+
+  /* ----- Card de nova versão na tela inicial (estilo Minha Escala) ----- */
+  const updates = apps.filter((a) => actionFor(a, installed[a.id]) === 'update');
+
+  function FadeSlide({ children }: { children: React.ReactNode }) {
+    const anim = useState(() => new Animated.Value(0))[0];
+    useEffect(() => {
+      Animated.timing(anim, {
+        toValue: 1,
+        duration: isReducedMotion() ? 0 : 380,
+        easing: Easing.out(Easing.cubic),
+        useNativeDriver: true,
+      }).start();
+    }, [anim]);
+    return (
+      <Animated.View
+        style={{
+          opacity: anim,
+          transform: [{
+            translateY: anim.interpolate({ inputRange: [0, 1], outputRange: [14, 0] }),
+          }],
+        }}
+      >
+        {children}
+      </Animated.View>
+    );
+  }
+
+  function updateCard(app: CatalogApp) {
+    const info = installed[app.id];
+    const dl = downloads[app.id];
+    const stage = dl?.stage;
+    const pct =
+      dl?.total && dl.total > 0
+        ? Math.min(100, Math.floor((dl.written / dl.total) * 100))
+        : null;
+    const isStore = app.id === 'i3-store';
+    return (
+      <FadeSlide key={`upd-${app.id}`}>
+        <View style={styles.updateCard}>
+          <View style={styles.updateTag}>
+            <View style={styles.goldDot} />
+            <Text style={styles.updateTagTxt}>NOVA VERSÃO</Text>
+          </View>
+          <Pressable
+            style={styles.updateHead}
+            onPress={() => setSelectedId(app.id)}
+            accessibilityLabel={`Ver ${app.name}`}
+          >
+            <AppIcon app={app} size={64} />
+            <View style={{ flex: 1 }}>
+              <Text style={styles.updateName}>{app.name}</Text>
+              <Text style={styles.rowSub}>
+                Nova versão {app.version} disponível
+                {info?.versionName ? ` · instalada ${info.versionName}` : ''}
+              </Text>
+              <Text style={styles.rowSub}>
+                {app.sizeBytes ? fmtMB(app.sizeBytes) : ''}
+                {app.sizeBytes && app.releasedAt ? ' · ' : ''}
+                {app.releasedAt ? fmtDate(app.releasedAt) : ''}
+              </Text>
+            </View>
+          </Pressable>
+
+          {stage === 'downloading' || stage === 'ready' || stage === 'installing' ? (
+            <>
+              <View style={styles.progressRow}>
+                <Text style={styles.progressLabel}>
+                  {stage === 'downloading'
+                    ? `Baixando… ${fmtMB(dl?.written)} de ${fmtMB(dl?.total)}`
+                    : 'Download concluído, pronto para instalar'}
+                </Text>
+                <Text style={styles.progressPct}>{pct !== null ? `${pct}%` : '…'}</Text>
+              </View>
+              <View style={styles.barTrack}>
+                <View style={[styles.barFill, { width: `${pct ?? 0}%` }]} />
+              </View>
+            </>
+          ) : null}
+          {dl?.error ? <Text style={styles.updateError}>{dl.error}</Text> : null}
+          {stage === 'cancelled' ? (
+            <Text style={styles.rowSub}>Download cancelado. Nada foi instalado.</Text>
+          ) : null}
+          {stage === 'ready' && isStore ? (
+            <Text style={styles.rowSub}>
+              Ao instalar, o Android fecha a i3-Store para atualizar. Depois é só abrir a
+              nova versão — sua conta e seus dados ficam.
+            </Text>
+          ) : null}
+
+          <View style={styles.updateActions}>
+            {stage === 'downloading' ? (
+              <PressScale
+                style={[styles.btnOutline, { flex: 1 }]}
+                onPress={() => void cancelDownload(app.id)}
+              >
+                <Text style={styles.btnOutlineTxt}>Cancelar</Text>
+              </PressScale>
+            ) : stage === 'ready' || stage === 'installing' ? (
+              <PressScale
+                style={[styles.btnMain, { flex: 1 }, stage === 'installing' && styles.btnDisabled]}
+                onPress={() =>
+                  void installDownload(app).then((ok) => { if (ok) void refreshAll(); })
+                }
+                disabled={stage === 'installing'}
+              >
+                {stage === 'installing' ? (
+                  <ActivityIndicator color="#fff" />
+                ) : (
+                  <Text style={styles.btnMainTxt}>Instalar</Text>
+                )}
+              </PressScale>
+            ) : (
+              <PressScale
+                style={[styles.btnMain, { flex: 1 }]}
+                onPress={() => {
+                  if (!user) {
+                    setPendingDownload(app);
+                    setPendingHome(true);
+                    setLoginOpen(true);
+                    return;
+                  }
+                  void startDownload(app);
+                }}
+              >
+                <Text style={styles.btnMainTxt}>
+                  {stage === 'error' || stage === 'cancelled'
+                    ? 'Baixar de novo'
+                    : 'Baixar atualização'}
+                </Text>
+              </PressScale>
+            )}
+          </View>
+          {dl?.error && stage === 'ready' ? (
+            <Pressable onPress={() => void openInstallPermission()} style={{ marginTop: 12 }}>
+              <Text style={styles.updateLink}>Permitir a i3-Store instalar aplicativos</Text>
+            </Pressable>
+          ) : null}
+        </View>
+      </FadeSlide>
+    );
+  }
+
+  /* ----- Card "O que mudou" da nova versão da i3-Store ----- */
+  function whatsNewCard() {
+    const store = apps.find((a) => a.id === 'i3-store');
+    const notes =
+      store?.version === CURRENT_VERSION && store.releaseNotes
+        ? store.releaseNotes
+        : BUNDLED_NOTES;
+    const blocks = parseReleaseNotes(notes);
+    if (!blocks.length) return null;
+    return (
+      <FadeSlide>
+        <View style={styles.whatsCard}>
+          <View style={styles.updateTag}>
+            <View style={styles.goldDot} />
+            <Text style={styles.updateTagTxt}>O QUE MUDOU</Text>
+          </View>
+          <Text style={styles.updateName}>i3-Store {CURRENT_VERSION}</Text>
+          {blocks.map((b, i) =>
+            b.type === 'heading' ? (
+              <Text key={i} style={styles.whatsHeading}>{b.text}</Text>
+            ) : (
+              <View key={i} style={styles.whatsRow}>
+                <View style={styles.whatsDot} />
+                <Text style={styles.whatsTxt}>{b.text}</Text>
+              </View>
+            ),
+          )}
+          <PressScale
+            style={[styles.btnMain, { marginTop: 16 }]}
+            onPress={() => {
+              setWhatsNewOpen(false);
+              void markWhatsNewSeen();
+            }}
+          >
+            <Text style={styles.btnMainTxt}>Entendi</Text>
+          </PressScale>
+        </View>
+      </FadeSlide>
+    );
+  }
 
   function renderSheets() {
     return (
@@ -281,6 +496,9 @@ export default function App() {
             {staleNote ? <Text style={styles.stale}>{staleNote}</Text> : null}
             {loading ? <ActivityIndicator color={C.green} style={{ marginTop: 30 }} /> : null}
 
+            {whatsNewOpen ? whatsNewCard() : null}
+            {updates.map((a) => updateCard(a))}
+
             {featured ? (
               <View style={styles.featured}>
                 <View style={styles.featuredTag}>
@@ -332,12 +550,15 @@ export default function App() {
               </>
             )}
 
+            {updates.length === 0 ? (
             <View style={styles.noticeCard}>
               <Text style={styles.noticeTitle}>Avisos de versão nova</Text>
               <Text style={styles.noticeTxt}>
-                Quando um aplicativo instalado tiver versão nova, a i3-Store avisa por notificação.
+                Quando um aplicativo instalado tiver versão nova, a i3-Store avisa por notificação
+                e mostra o card de atualização aqui na tela inicial.
               </Text>
             </View>
+            ) : null}
           </>
         )}
 
@@ -618,6 +839,51 @@ const styles = StyleSheet.create({
   soonBadgeTxt: { color: C.mut, fontSize: 9.5, fontWeight: '800', letterSpacing: 0.4 },
   soonName: { fontSize: 16.5, fontWeight: '700', color: '#4a4f4a', marginTop: 12 },
   soonCat: { fontSize: 13.5, color: C.mut, marginTop: 3 },
+  updateCard: {
+    backgroundColor: C.white, borderWidth: 1.5, borderColor: C.gold,
+    borderRadius: 24, padding: 18, marginTop: 16,
+  },
+  whatsCard: {
+    backgroundColor: C.creamCard, borderWidth: 1, borderColor: C.lineL,
+    borderRadius: 24, padding: 18, marginTop: 16,
+  },
+  updateTag: { flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 10 },
+  updateTagTxt: { color: C.gold, fontWeight: '800', letterSpacing: 1.2, fontSize: 13 },
+  updateHead: { flexDirection: 'row', gap: 14, alignItems: 'center' },
+  updateName: { fontSize: 22, fontWeight: '800', color: C.ink },
+  progressRow: {
+    flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-end',
+    marginTop: 16,
+  },
+  progressLabel: { fontSize: 14.5, color: C.ink, fontWeight: '600', flex: 1 },
+  progressPct: { fontSize: 24, fontWeight: '800', color: C.green },
+  barTrack: {
+    height: 14, borderRadius: 7, backgroundColor: '#e8e6dc',
+    overflow: 'hidden', marginTop: 8,
+  },
+  barFill: { height: '100%', borderRadius: 7, backgroundColor: C.green },
+  updateError: { fontSize: 14, color: C.danger, marginTop: 12, lineHeight: 19 },
+  updateActions: { flexDirection: 'row', gap: 12, marginTop: 16 },
+  btnOutline: {
+    height: 50, borderRadius: 25, borderWidth: 1.5, borderColor: C.mut,
+    alignItems: 'center', justifyContent: 'center',
+  },
+  btnOutlineTxt: { fontSize: 16, fontWeight: '600', color: C.ink },
+  btnMain: {
+    height: 50, borderRadius: 25, backgroundColor: C.green,
+    alignItems: 'center', justifyContent: 'center', paddingHorizontal: 20,
+  },
+  btnDisabled: { backgroundColor: '#cdcdc6' },
+  btnMainTxt: { fontSize: 16, fontWeight: '700', color: '#fff' },
+  updateLink: { color: C.green, fontWeight: '700', fontSize: 15, textAlign: 'center' },
+  whatsHeading: {
+    fontSize: 15, fontWeight: '800', color: C.green, marginTop: 14, marginBottom: 4,
+  },
+  whatsRow: { flexDirection: 'row', gap: 10, marginTop: 6 },
+  whatsDot: {
+    width: 7, height: 7, borderRadius: 4, backgroundColor: C.gold, marginTop: 7,
+  },
+  whatsTxt: { flex: 1, fontSize: 14.5, color: C.ink, lineHeight: 20 },
   noticeCard: {
     backgroundColor: C.lgold, borderRadius: 20, padding: 18, marginTop: 22,
   },
