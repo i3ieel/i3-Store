@@ -42,24 +42,24 @@ assinatura e sobe o artefato `i3-Store.apk`. Push comum não compila.
 
 Local: `npm install`, `npx tsc --noEmit`, `npx expo-doctor`.
 
-## ⚠️ Passo pendente: Firebase (login com Google)
+## ⚠️ Firebase (login com Google): registrado, falta o SHA-1
 
-O código de login está pronto (mesmo projeto `calendario-de-escala-v1` e
-mesmo `webClientId` do Minha Escala), mas o aplicativo Android novo ainda
-precisa ser registrado:
+O aplicativo Android `com.gabriel.i3store` (apelido i3-Store) foi
+registrado em 2026-12-25 no projeto `calendario-de-escala-v1`, o
+`google-services.json` está na raiz do projeto, ligado em
+`expo.android.googleServicesFile` no `app.json`, e o `appId` em
+`src/firebase.ts` já é o da i3-Store. O `webClientId` é o cliente web do
+mesmo projeto.
 
-1. No [Firebase Console](https://console.firebase.google.com/), projeto
-   **calendario-de-escala-v1** → **Adicionar aplicativo → Android**.
-2. Pacote: `com.gabriel.i3store`.
-3. Impressão digital **SHA-1** da chave de assinatura (a mesma mostrada na
-   etapa "Verify signature fingerprint" da compilação).
-4. Baixar o **`google-services.json`** e colocar na raiz deste projeto.
-5. No `app.json`, em `expo.android`, adicionar
-   `"googleServicesFile": "./google-services.json"`.
-6. Atualizar o `appId` em `src/firebase.ts` para o do novo aplicativo
-   Android (vem no `google-services.json`).
+Falta, antes de compilar:
 
-Sem esse passo, o login com Google mostra um erro amigável pedindo o
+1. Adicionar a impressão digital **SHA-1** da chave de assinatura da
+   i3-Store nas configurações do aplicativo Android no Firebase Console.
+2. Baixar o **`google-services.json` final** (ele passa a trazer também o
+   cliente OAuth Android tipo 1), substituir o arquivo da raiz e subir.
+   O `appId` não muda.
+
+Sem o SHA-1, o login com Google mostra um erro amigável pedindo o
 cadastro (não quebra o aplicativo); navegar, ver estatísticas e abrir
 aplicativos instalados funciona. `google-services.json` não é segredo e
 pode ir para o repositório. Keystore e senhas, nunca.

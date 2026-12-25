@@ -2,10 +2,12 @@
 // Escala: calendario-de-escala-v1). A conta é a mesma da loja no site, então
 // downloads contados e avaliações são compartilhados.
 //
-// PENDENTE (passo do Gabriel, ver README): registrar o aplicativo Android
-// com.gabriel.i3store no Firebase com o SHA-1 da chave de assinatura e
-// baixar o google-services.json. Sem isso o login com Google mostra um erro
-// amigável (DEVELOPER_ERROR) em vez de quebrar.
+// Aplicativo Android com.gabriel.i3store registrado no Firebase em
+// 2026-12-25 e google-services.json encaixado na raiz do projeto.
+// PENDENTE antes de compilar: adicionar o SHA-1 da chave de assinatura no
+// Firebase e trocar pelo google-services.json final (com o cliente OAuth
+// Android tipo 1). Sem isso o login com Google mostra um erro amigável
+// (DEVELOPER_ERROR) em vez de quebrar.
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { initializeApp } from 'firebase/app';
 import {
@@ -22,7 +24,7 @@ const firebaseConfig = {
   projectId: 'calendario-de-escala-v1',
   storageBucket: 'calendario-de-escala-v1.firebasestorage.app',
   messagingSenderId: '610370187971',
-  appId: '1:610370187971:android:95ff0090bf0ae43bd52876',
+  appId: '1:610370187971:android:182a18be5db187e7d52876',
 };
 export const GOOGLE_WEB_CLIENT_ID =
   '610370187971-9gnrfakdtht5017gogvg34aeai9kmtvk.apps.googleusercontent.com';

@@ -1,0 +1,76 @@
+{
+  "project_info": {
+    "project_number": "610370187971",
+    "project_id": "calendario-de-escala-v1",
+    "storage_bucket": "calendario-de-escala-v1.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:610370187971:android:182a18be5db187e7d52876",
+        "android_client_info": {
+          "package_name": "com.gabriel.i3store"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "610370187971-9gnrfakdtht5017gogvg34aeai9kmtvk.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyAyDz3VXZYp-XfvHXMTAlwSfUD3PFOmqIc"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "610370187971-9gnrfakdtht5017gogvg34aeai9kmtvk.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    },
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:610370187971:android:95ff0090bf0ae43bd52876",
+        "android_client_info": {
+          "package_name": "com.gabriel.minhasescala"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "610370187971-654k0dnpp2q1vd6roq3n2fnvf0h5k3c7.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.gabriel.minhasescala",
+            "certificate_hash": "d5739e932c54174719d00a430951278b1360ed5e"
+          }
+        },
+        {
+          "client_id": "610370187971-9gnrfakdtht5017gogvg34aeai9kmtvk.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyAyDz3VXZYp-XfvHXMTAlwSfUD3PFOmqIc"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "610370187971-9gnrfakdtht5017gogvg34aeai9kmtvk.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
