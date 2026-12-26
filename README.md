@@ -96,7 +96,10 @@ e mesmas avaliações/comentários da loja no site
   registrados; o aviso local continua como rede de segurança.
 - **Conta**: card do perfil com sol/lua, engrenagem e ícone Power
   vermelho de sair (com a confirmação de sempre); "Seus aplicativos"
-  mostra só quantos estão instalados. Segurança dos dados fechado
+  mostra só o título, os ícones e a seta, sem a quantidade de
+  instalados. A própria i3-Store não aparece na lista de aplicativos
+  da tela inicial nem na busca (já está instalada); só o card de nova
+  versão dela aparece ali quando houver atualização. Segurança dos dados fechado
   mostra só título e seta; a descrição só aparece aberto.
 - **Personalização**: modo claro/escuro (sol/lua na Conta), temas festivos
   e de estação com versão clara e escura (automático: festividade da época,

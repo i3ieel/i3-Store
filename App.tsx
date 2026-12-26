@@ -598,18 +598,26 @@ function StoreApp() {
     installed['i3-store']?.versionName ?? CURRENT_VERSION;
   const catalogKnown = !!catalog && catalog.source !== 'fallback' && !!storeApp?.version;
 
-  const featured = apps.find((a) => a.featured && !a.soon) ?? apps.find((a) => !a.soon);
+  // A própria loja não entra na listagem da tela inicial (já está
+  // baixada/instalada); ela só aparece no card de nova versão quando
+  // houver atualização. Busca e recomendados seguem a mesma regra.
+  const featured =
+    apps.find((a) => a.featured && !a.soon && a.id !== 'i3-store') ??
+    apps.find((a) => !a.soon && a.id !== 'i3-store');
   const soon = apps.filter((a) => a.soon);
   const mine = apps.filter((a) => !a.soon);
   // Menu inicial: todos os aplicativos disponíveis (menos o destaque,
   // que já tem card próprio) — aplicativo novo do catálogo aparece aqui
   // sozinho, não só em recomendados/busca.
-  const available = mine.filter((a) => a.id !== featured?.id);
+  const available = mine.filter(
+    (a) => a.id !== featured?.id && a.id !== 'i3-store',
+  );
   const searching = query.trim().length > 0;
   const results = useMemo(() => {
     const q = norm(query);
-    if (!q) return apps;
+    if (!q) return apps.filter((a) => a.id !== 'i3-store');
     return apps.filter((a) => {
+      if (a.id === 'i3-store') return false;
       const meta = metaOf(a);
       return (
         norm(a.name).includes(q) ||
@@ -1072,12 +1080,6 @@ function StoreApp() {
               >
                 <View style={{ flex: 1 }}>
                   <Text style={styles.rowName}>Seus aplicativos</Text>
-                  <Text style={styles.rowSub}>
-                    {installedMine.length}{' '}
-                    {installedMine.length === 1
-                      ? 'aplicativo instalado'
-                      : 'aplicativos instalados'}
-                  </Text>
                 </View>
                 {installedMine.length > 0 ? (
                   <Animated.View

@@ -1,5 +1,12 @@
 # Novidades da i3-Store
 
+## 1.0.13
+
+## Melhorado
+
+- A i3-Store não aparece mais na lista de aplicativos da tela inicial (nem na busca): ela já está baixada e instalada no celular, então não fazia sentido listar a própria loja. Quando sair versão nova da loja, o card de nova versão continua aparecendo na tela inicial do mesmo jeito, com a bolinha dourada guiando.
+- Em Seus aplicativos, na Conta, saiu a informação de quantos aplicativos estão instalados. O card mostra só o título, os ícones e a setinha; tocando, ele expande igual a antes.
+
 ## 1.0.12
 
 ## Corrigido

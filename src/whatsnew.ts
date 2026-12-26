@@ -13,7 +13,8 @@ const SEEN_KEY = 'i3store-whatsnew-seen-version';
 /** Notas embutidas da versão atual (mesmo texto da release). */
 export const BUNDLED_NOTES = `## Melhorado
 
-- Aplicativo novo na loja sem atualizar a loja: a i3-Store agora enxerga qualquer aplicativo inicializável instalado no celular (não só os declarados um a um) e busca ícone, textos e capturas de cada aplicativo no catálogo do servidor. Quando entrar um aplicativo novo do Gabriel, ele já aparece na lista com ícone de verdade e botão OBTER/ATUALIZAR/ABRIR funcionando, sem precisar de uma versão nova da loja para cada lançamento.`
+- A i3-Store não aparece mais na lista de aplicativos da tela inicial (nem na busca): ela já está baixada e instalada no celular, então não fazia sentido listar a própria loja. Quando sair versão nova da loja, o card de nova versão continua aparecendo na tela inicial do mesmo jeito, com a bolinha dourada guiando.
+- Em Seus aplicativos, na Conta, saiu a informação de quantos aplicativos estão instalados. O card mostra só o título, os ícones e a setinha; tocando, ele expande igual a antes.`
 
 /**
  * true quando esta versão ainda não foi "vista" neste aparelho.
