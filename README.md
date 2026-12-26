@@ -51,7 +51,8 @@ e mesmas avaliações/comentários da loja no site
   em leitura velha; sem avaliações o resumo de notas apenas zera
   animado (média 0,0, estrelas e barras vazias, 0 avaliações) sem
   sumir nem fazer a tela saltar, e fica o card "Ver todas as
-  avaliações". Avaliar é pelas estrelas no topo da página.
+  avaliações" — sempre curtinho (largura fixa), sem esticar largo
+  ao apagar a última nem sem avaliações (v1.0.9). Avaliar é pelas estrelas no topo da página.
   Confirmações e avisos usam diálogo próprio estilizado no tema
   (`src/dialog.tsx`, fila imperativa `showConfirm`/`showInfo`,
   voltar do Android = cancelar) — nada do Alert cinza padrão.

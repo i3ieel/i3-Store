@@ -13,11 +13,7 @@ const SEEN_KEY = 'i3store-whatsnew-seen-version';
 /** Notas embutidas da versão atual (mesmo texto da release). */
 export const BUNDLED_NOTES = `## Melhorado
 
-- Informações do app reorganizada: ao lado do nome i3-Store fica um cardzinho pequeno dizendo só que você está na versão mais recente (ou que há versão nova na tela inicial). Saiu o mecanismo de atualizar de dentro das Configurações — atualizar é só no card de nova versão da tela inicial, sem duplicar. A bolinha dourada agora guia para o Início.
-- Like e dislike dos comentários com as mãozinhas de contorno grosso da referência, desenhadas em vetor, e animação refeita ao pressionar: a mãozinha salta, vira para o símbolo da festividade ou estação (no Natal, a árvore) com brilhos ao redor e volta preenchida na cor do voto. Respeita o "reduzir movimento" do celular.
-- Segurança dos dados fechado mostra só o título e a setinha; a descrição só aparece com o card aberto.
-- Seus aplicativos mostra só quantos aplicativos estão instalados.
-- Sair da conta virou o ícone Power vermelho no card do perfil, ao lado do sol/lua e da engrenagem; tocando, aparece a mesma confirmação de antes. O card grande de sair saiu da Conta.`
+- O card "Ver todas as avaliações" agora é curtinho e continua curtinho: ele não estica mais para ficar largo quando a última avaliação é apagada nem quando não há avaliações. Vem curto, desliza suave para o lugar e fica assim, com o mesmo charme em todos os estados.`
 
 /**
  * true quando esta versão ainda não foi "vista" neste aparelho.

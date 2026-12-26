@@ -1518,9 +1518,11 @@ export function Reviews({
           </View>
 
           {/* Carrossel de comentários: encaixe suave espiando o
-              próximo. Sem avaliações, fica só o card "Ver todas as
-              avaliações" (como na v1.0.5), no mesmo lugar — apagar
-              a última encolhe o card dela e este continua aqui. */}
+              próximo. O card "Ver todas as avaliações" é sempre
+              curtinho (largura fixa do conteúdo, pedido do Gabriel
+              na v1.0.9): vem curto e continua curto — sem avaliações,
+              com avaliações e ao apagar a última, sem esticar largo
+              no meio da animação. */}
           <ScrollView
             horizontal
             showsHorizontalScrollIndicator={false}
@@ -1540,11 +1542,7 @@ export function Reviews({
             <PressScale
               onPress={openFull}
               accessibilityLabel="Ver todas as avaliações"
-              style={
-                carouselReviews.length === 0
-                  ? [styles.seeAllCard, { width: cardW }]
-                  : styles.seeAllCard
-              }
+              style={styles.seeAllCard}
             >
               <CircleArrow size={46} />
               <Text style={styles.seeAllTxt}>Ver todas as avaliações</Text>
@@ -1788,9 +1786,9 @@ const makeStyles = (C: Palette, isDark: boolean) => StyleSheet.create({
     borderRadius: 22, padding: 16, minHeight: 218, flex: 1,
   },
   seeAllCard: {
-    width: 156, borderRadius: 22, borderWidth: 1, borderColor: C.lineL,
+    width: 156, flexShrink: 0, borderRadius: 22, borderWidth: 1, borderColor: C.lineL,
     backgroundColor: C.greenSoft, alignItems: 'center', justifyContent: 'center',
-    gap: 12, padding: 16, minHeight: 218, flex: 1,
+    gap: 12, padding: 16, minHeight: 218,
   },
   seeAllTxt: {
     color: C.dgreen, fontWeight: '700', fontSize: 15.5, textAlign: 'center', lineHeight: 21,

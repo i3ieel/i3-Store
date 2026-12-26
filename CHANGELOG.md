@@ -1,5 +1,11 @@
 # Novidades da i3-Store
 
+## 1.0.9
+
+## Melhorado
+
+- O card "Ver todas as avaliações" agora é curtinho e continua curtinho: ele não estica mais para ficar largo quando a última avaliação é apagada nem quando não há avaliações. Vem curto, desliza suave para o lugar e fica assim, com o mesmo charme em todos os estados.
+
 ## 1.0.8
 
 ## Melhorado
