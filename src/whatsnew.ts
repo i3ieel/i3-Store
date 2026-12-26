@@ -13,13 +13,14 @@ const SEEN_KEY = 'i3store-whatsnew-seen-version';
 /** Notas embutidas da versão atual (mesmo texto da release). */
 export const BUNDLED_NOTES = `## Adicionado
 
-- Confirmação de apagar estilizada, no visual da loja: diálogo próprio arredondado, no tema claro, escuro e festivo, com entrada e saída suaves e o botão Apagar em destaque. O mesmo diálogo vale para apagar comentário, sair da conta e os demais avisos — saiu o alerta cinza padrão do Android.
-- Animação ao voltar: página do aplicativo, Configurações, Personalização e Informações do app voltam deslizando suave, do mesmo jeito que entram; troca de aba, folhas e janelas também fecham animadas, sem corte seco.
+- Instagram Oficial e Facebook Oficial ao final de Informações do app: cards no estilo do "Gabriel no GitHub", com selo verificado e "Em breve" em dourado. Tocando, um card flutuante avisa que as redes sociais do projeto e do criador ainda não estão disponíveis.
+- Like e dislike com mãozinhas novas de contorno (referência do YouTube) e animação sazonal ao votar: a mãozinha vira por um instante o símbolo da festividade ou estação do tema automático — no Natal, uma árvore de Natal — e volta preenchida na cor do voto. Respeita o "reduzir movimento" do celular.
 
 ## Melhorado
 
-- Resumo de notas não some mais: ao apagar a última avaliação, o bloco apenas zera — média descendo até 0,0, estrelas esvaziando, barras descendo e 0 avaliações — mantendo o card no lugar, sem a tela saltar. Ao publicar, os valores sobem e preenchem do mesmo jeito.
-- Segurança dos dados abre e fecha sincronizada: a setinha e o conteúdo andam juntos, sem o card parecer ficar aberto nem a tela pular. O mesmo acerto vale para os outros expansíveis (Suporte para apps, Seus aplicativos e menus).`;
+- Publicar avaliação sem aviso falso: salvou, a folha fecha na hora confiando na confirmação do servidor e a avaliação já aparece na página; a conferência da lista continua silenciosa em segundo plano. Erro de verdade continua avisando sem fechar a folha nem perder o texto.
+- Segurança dos dados sem sobrepor nem cortar o texto ao expandir e fechar, e a primeira expansão do Suporte para apps agora abre suave como as seguintes — o mesmo acerto vale para os outros expansíveis.
+- Informações do app mais limpa: saíram "Loja de aplicativos", "A loja oficial dos seus aplicativos" e a linha de Atualizações; a versão instalada e o desenvolvedor Gabriel Silva agora ficam num subcard dentro do card do nome. Atualizar a loja e a bolinha dourada continuam iguais.`
 
 /**
  * true quando esta versão ainda não foi "vista" neste aparelho.

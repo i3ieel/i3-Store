@@ -34,10 +34,18 @@ e mesmas avaliações/comentários da loja no site
   `/api/review/vote` do servidor da loja. Uma avaliação por perfil em cada
   aplicativo, com respostas, votos, filtros e ordenação. Ao publicar,
   a avaliação entra na tela a partir da resposta do POST (otimista
-  confirmado) e o app verifica com leituras frescas
-  (`/api/stats?fresh=1`, sem o cache de 60s do servidor) até o
-  servidor devolvê-la — salva de primeira, sem depender da
-  consistência eventual do KV. Apagar idem: some já e não ressuscita
+  confirmado) e a folha fecha na hora confiando no POST (que só
+  responde após a escrita aceita) — sem o aviso falso de "lista não
+  confirmou" que a espera pela consistência eventual do KV causava.
+  Leituras frescas silenciosas em segundo plano (2/5/15/45s,
+  `/api/stats?fresh=1`, sem o cache de 60s do servidor) só limpam o
+  pendente quando o servidor já devolve a avaliação. Erro real do
+  POST continua avisando sem fechar a folha nem perder o texto.
+  Like/dislike são mãozinhas de contorno desenhadas em vetor;
+  ao votar, viram por um instante o símbolo da festividade/estação
+  do tema automático (árvore de Natal, fogos, máscara, ovo,
+  bandeirinha, abóbora, sol, folha, floco, flor) e voltam
+  preenchidas na cor do voto, respeitando "reduzir movimento". Apagar idem: some já e não ressuscita
   em leitura velha; sem avaliações o resumo de notas apenas zera
   animado (média 0,0, estrelas e barras vazias, 0 avaliações) sem
   sumir nem fazer a tela saltar, e fica o card "Ver todas as
@@ -51,7 +59,11 @@ e mesmas avaliações/comentários da loja no site
   animadas, sempre respeitando "reduzir movimento". Expansíveis
   (Segurança dos dados, Suporte, Seus aplicativos) animam seta e
   conteúdo juntos, na mesma duração, com o conteúdo numa cópia só
-  medida dentro do container clipado (`AnimatedCollapse`).
+  medida dentro do container clipado (`AnimatedCollapse`, com
+  `collapsable={false}` para o Android não achatar o container e
+  perder o clip — era o texto vazando sobre a seção seguinte — e
+  segurando a altura inicial se o toque vier antes da primeira
+  medição, que era a primeira expansão grosseira).
 - **Versão nova**: ao abrir, ao voltar e em conferência silenciosa com a
   loja aberta, compara instalado × catálogo e avisa por notificação, uma
   vez por versão. Para a própria i3-Store, a bolinha-guia dourada
@@ -59,7 +71,11 @@ e mesmas avaliações/comentários da loja no site
   engrenagem da Conta e no card Informações do app das Configurações,
   onde fica o botão de atualizar a loja reusando o mesmo download com
   progresso real + instalação confirmada pelo Android; some quando
-  atualizada. Recomendações na página de cada aplicativo são um
+  atualizada. Informações do app mostra versão instalada e
+  desenvolvedor num subcard dentro do card do nome e, ao final, os
+  cards Instagram Oficial e Facebook Oficial (selo verificado
+  desenhado, "Em breve" dourado, toque abre diálogo avisando que as
+  redes ainda não estão disponíveis — sem contas/links inventados). Recomendações na página de cada aplicativo são um
   carrossel dos outros aplicativos do catálogo, sem a própria
   i3-Store. O servidor recebe webhook do GitHub ao publicar release,
   atualiza o catálogo na hora e empurra push (Expo) para os aparelhos

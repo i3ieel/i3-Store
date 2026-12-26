@@ -29,7 +29,7 @@ import {
 } from './components';
 import { showConfirm, showInfo } from './dialog';
 import type { CloudUser } from './firebase';
-import { useTheme, type Palette } from './theme';
+import { autoTheme, useTheme, type Palette, type ThemeId } from './theme';
 import type { AppStats, CatalogApp, Review, StatsReloadResult } from './types';
 import { fmtDateShort, relativeDayLabel } from './utils';
 
@@ -61,10 +61,6 @@ const PENDING_TTL_MS = 10 * 60 * 1000;
 
 const wait = (ms: number) =>
   new Promise<void>((resolve) => setTimeout(resolve, isReducedMotion() ? 0 : ms));
-
-/** Espera de verdade (rede), mesmo com "reduzir movimento" ligado. */
-const sleep = (ms: number) =>
-  new Promise<void>((resolve) => setTimeout(resolve, ms));
 
 const isLoginError = (e: any) => {
   const code = String(e?.code ?? e?.message ?? '');
@@ -140,10 +136,11 @@ function DistBar({ pct, index }: { pct: number; index: number }) {
 }
 
 /**
- * Mãozinha desenhada estilo YouTube (sem marca, sem emoji): silhueta
- * de polegar para cima/baixo. Sem voto é vazada (contorno na cor
- * secundária, miolo na cor da superfície); votado, preenchida —
- * verde no like, vermelho no dislike.
+ * Mãozinha de contorno (referência do Gabriel, 2026-12-25): polegar
+ * para cima/baixo só no contorno arredondado quando não votou;
+ * votado, preenchida — verde no like, vermelho no dislike. Desenhada
+ * com formas vetoriais (silhueta externa + miolo menor na cor da
+ * superfície = contorno), sem emoji e sem biblioteca nova.
  */
 function ThumbIcon({
   kind, filled, surface,
@@ -154,21 +151,23 @@ function ThumbIcon({
 }) {
   const { C } = useTheme();
   const voteColor = kind === 'up' ? LIKE_COLOR : DISLIKE_COLOR;
-  const outline = filled ? voteColor : C.mut;
+  const outline = filled ? voteColor : C.ink;
   const inner = filled ? voteColor : surface;
   const silhouette = (color: string) => (
     <>
-      {/* pulso */}
-      <View style={{ position: 'absolute', left: 1, top: 12, width: 6.5, height: 12, borderRadius: 2, backgroundColor: color }} />
+      {/* punho */}
+      <View style={{ position: 'absolute', left: 1, top: 12.5, width: 6, height: 11.5, borderRadius: 2.4, backgroundColor: color }} />
       {/* mão fechada */}
-      <View style={{ position: 'absolute', left: 8.5, top: 11, width: 15, height: 13, borderRadius: 5, backgroundColor: color }} />
-      {/* dedos */}
-      <View style={{ position: 'absolute', left: 14, top: 8.5, width: 9.5, height: 7, borderRadius: 3.5, backgroundColor: color }} />
-      {/* polegar para cima */}
+      <View style={{ position: 'absolute', left: 8, top: 11, width: 15.5, height: 13, borderRadius: 5.5, backgroundColor: color }} />
+      {/* dedos arredondados à direita */}
+      <View style={{ position: 'absolute', left: 18.5, top: 10.5, width: 5.5, height: 5.5, borderRadius: 2.8, backgroundColor: color }} />
+      <View style={{ position: 'absolute', left: 19, top: 15, width: 5, height: 5, borderRadius: 2.5, backgroundColor: color }} />
+      {/* polegar para cima, levemente inclinado */}
       <View
         style={{
-          position: 'absolute', left: 8, top: 0, width: 8, height: 15, borderRadius: 4,
-          backgroundColor: color, transform: [{ rotate: '-18deg' }],
+          position: 'absolute', left: 8.2, top: 0.4, width: 7.6, height: 15.5,
+          borderRadius: 3.8, backgroundColor: color,
+          transform: [{ rotate: '-17deg' }],
         }}
       />
     </>
@@ -181,19 +180,19 @@ function ThumbIcon({
       }}
     >
       {silhouette(outline)}
-      {/* miolo menor por cima = efeito vazado quando não votou */}
+      {/* miolo menor por cima = efeito de contorno quando não votou */}
       <View
         style={{
           position: 'absolute', left: 0, top: 0, width: 26, height: 26,
-          transform: [{ scale: filled ? 1 : 0.8 }],
+          transform: [{ scale: filled ? 1 : 0.79 }],
         }}
       >
         {silhouette(inner)}
       </View>
-      {/* separação do pulso */}
+      {/* separação do punho */}
       <View
         style={{
-          position: 'absolute', left: 7.6, top: 12.5, width: 1.8, height: 11,
+          position: 'absolute', left: 7.4, top: 13, width: 1.9, height: 10.5,
           borderRadius: 1, backgroundColor: filled ? surface : outline,
         }}
       />
@@ -201,7 +200,256 @@ function ThumbIcon({
   );
 }
 
-/** Polegar de voto com pop imediato ao tocar (resposta otimista). */
+/**
+ * Símbolo da festividade/estação do tema AUTOMÁTICO (data de hoje),
+ * desenhado com formas vetoriais numa caixinha de 26px: árvore de
+ * Natal, fogos do Ano Novo, máscara de Carnaval, ovo de Páscoa,
+ * bandeirinha junina, abóbora de Halloween, sol do Verão, folha do
+ * Outono, floco do Inverno e flor da Primavera. Aparece por um
+ * instante ao votar e volta para a mãozinha preenchida.
+ */
+function SeasonalSymbol({ theme, surface }: { theme: ThemeId; surface: string }) {
+  const bar = (
+    left: number, top: number, width: number, height: number,
+    color: string, rotate = '0deg', radius = height / 2,
+  ) => (
+    <View
+      style={{
+        position: 'absolute', left, top, width, height,
+        borderRadius: radius, backgroundColor: color,
+        transform: [{ rotate }],
+      }}
+    />
+  );
+  const dot = (left: number, top: number, size: number, color: string) =>
+    bar(left, top, size, size, color, '0deg', size / 2);
+  // Triângulo desenhado com bordas (árvore/bandeirinha).
+  const triangle = (
+    left: number, top: number, half: number, height: number, color: string,
+  ) => (
+    <View
+      style={{
+        position: 'absolute', left, top, width: 0, height: 0,
+        borderLeftWidth: half, borderRightWidth: half,
+        borderBottomWidth: height,
+        borderLeftColor: 'transparent', borderRightColor: 'transparent',
+        borderBottomColor: color,
+      }}
+    />
+  );
+
+  const triangleDown = (
+    left: number, top: number, half: number, height: number, color: string,
+  ) => (
+    <View
+      style={{
+        position: 'absolute', left, top, width: 0, height: 0,
+        borderLeftWidth: half, borderRightWidth: half,
+        borderTopWidth: height,
+        borderLeftColor: 'transparent', borderRightColor: 'transparent',
+        borderTopColor: color,
+      }}
+    />
+  );
+
+  let glyph: React.ReactNode;
+  switch (theme) {
+    case 'natal':
+      glyph = (
+        <>
+          {dot(11, 0.5, 4, '#f7b500')}
+          {triangle(8, 3.5, 5, 6.5, '#1e8a4c')}
+          {triangle(5.5, 8, 7.5, 7.5, '#177245')}
+          {triangle(3, 13, 10, 8, '#0f5c36')}
+          {bar(11.4, 20.5, 3.2, 4.5, '#8a5a2b', '0deg', 1.2)}
+          {dot(9, 11.5, 2.6, '#e05252')}
+          {dot(15, 16, 2.6, '#f7b500')}
+          {dot(10.5, 17.5, 2.4, '#4aa8e0')}
+        </>
+      );
+      break;
+    case 'ano-novo':
+      glyph = (
+        <>
+          {[0, 45, 90, 135, 180, 225, 270, 315].map((deg) => (
+            <View
+              key={deg}
+              style={{
+                position: 'absolute', left: 12, top: 12, width: 2.2, height: 9,
+                borderRadius: 1.1, backgroundColor: '#f0a500',
+                transform: [{ rotate: `${deg}deg` }, { translateY: -8 }],
+              }}
+            />
+          ))}
+          {dot(10.5, 10.5, 5, '#f7b500')}
+          {dot(3, 3, 3, '#e05252')}
+          {dot(20, 4, 3, '#4aa8e0')}
+          {dot(20.5, 19, 3, '#1e8a4c')}
+        </>
+      );
+      break;
+    case 'carnaval':
+      glyph = (
+        <>
+          {bar(2, 7, 22, 11, '#b0307a', '0deg', 5.5)}
+          {bar(2, 13.5, 22, 6, '#b0307a', '0deg', 3)}
+          {bar(6, 10.5, 5.5, 3.4, surface)}
+          {bar(14.5, 10.5, 5.5, 3.4, surface)}
+          {dot(4.5, 3.5, 3.4, '#f29900')}
+          {dot(11.3, 2.5, 3.4, '#1e8a4c')}
+          {dot(18, 3.5, 3.4, '#4aa8e0')}
+          {dot(11.3, 20, 3.4, '#f7b500')}
+        </>
+      );
+      break;
+    case 'pascoa':
+      glyph = (
+        <View
+          style={{
+            position: 'absolute', left: 5.5, top: 2, width: 15, height: 21,
+            borderRadius: 8, backgroundColor: '#e08bb0', overflow: 'hidden',
+          }}
+        >
+          {bar(0, 7, 15, 3.4, '#ffffff', '0deg', 0)}
+          {bar(0, 13.5, 15, 3.4, '#f7b500', '0deg', 0)}
+          {dot(3.5, 2.8, 2.8, '#ffffff')}
+          {dot(9, 2.8, 2.8, '#ffffff')}
+        </View>
+      );
+      break;
+    case 'festa-junina':
+      glyph = (
+        <>
+          {bar(0.5, 3.2, 25, 2, '#8a5a2b', '6deg')}
+          {triangleDown(2.5, 4.6, 4.2, 8.5, '#e05252')}
+          {triangleDown(10.8, 5.6, 4.2, 8.5, '#4aa8e0')}
+          {triangleDown(19, 6.6, 4.2, 8.5, '#f7b500')}
+          {dot(5, 18.5, 3.6, '#f29900')}
+          {dot(11.2, 20, 3.6, '#1e8a4c')}
+          {dot(17.5, 18.5, 3.6, '#b0307a')}
+        </>
+      );
+      break;
+    case 'halloween':
+      glyph = (
+        <>
+          {bar(11.6, 1.5, 3, 5, '#1e8a4c', '12deg', 1.4)}
+          <View
+            style={{
+              position: 'absolute', left: 2.5, top: 6, width: 21, height: 17,
+              borderRadius: 8.5, backgroundColor: '#e07b1f',
+            }}
+          />
+          {bar(8.2, 7, 2, 15, '#c25e10')}
+          {bar(15.8, 7, 2, 15, '#c25e10')}
+          {triangle(6.5, 12.5, 2.2, 3.4, '#3a2410')}
+          {triangle(15, 12.5, 2.2, 3.4, '#3a2410')}
+          {bar(8.5, 18.2, 9, 2.4, '#3a2410')}
+        </>
+      );
+      break;
+    case 'verao':
+      glyph = (
+        <>
+          {[0, 45, 90, 135, 180, 225, 270, 315].map((deg) => (
+            <View
+              key={deg}
+              style={{
+                position: 'absolute', left: 12, top: 12, width: 2.6, height: 6,
+                borderRadius: 1.3, backgroundColor: '#f29900',
+                transform: [{ rotate: `${deg}deg` }, { translateY: -9.5 }],
+              }}
+            />
+          ))}
+          {dot(7, 7, 12, '#f7b500')}
+          {dot(10, 10, 6, '#ffd76a')}
+        </>
+      );
+      break;
+    case 'outono':
+      glyph = (
+        <>
+          <View
+            style={{
+              position: 'absolute', left: 5, top: 3, width: 15, height: 19,
+              borderTopLeftRadius: 2, borderTopRightRadius: 12,
+              borderBottomLeftRadius: 12, borderBottomRightRadius: 2,
+              backgroundColor: '#c25e10',
+              transform: [{ rotate: '24deg' }],
+            }}
+          />
+          {bar(12, 4, 2, 19, '#8a3d08', '24deg')}
+          {bar(6.5, 20.5, 7, 2.4, '#8a5a2b', '-32deg')}
+        </>
+      );
+      break;
+    case 'inverno':
+      glyph = (
+        <>
+          {[0, 60, 120].map((deg) => (
+            <View
+              key={deg}
+              style={{
+                position: 'absolute', left: 11.8, top: 2, width: 2.4, height: 22,
+                borderRadius: 1.2, backgroundColor: '#4aa8e0',
+                transform: [{ rotate: `${deg}deg` }],
+              }}
+            />
+          ))}
+          {dot(10.5, 10.5, 5, '#7fb3d9')}
+        </>
+      );
+      break;
+    case 'primavera':
+      glyph = (
+        <>
+          {[0, 72, 144, 216, 288].map((deg) => (
+            <View
+              key={deg}
+              style={{
+                position: 'absolute', left: 9.5, top: 9.5, width: 7, height: 7,
+                borderRadius: 3.5, backgroundColor: '#e08bb0',
+                transform: [{ rotate: `${deg}deg` }, { translateY: -7.5 }],
+              }}
+            />
+          ))}
+          {dot(9.5, 9.5, 7, '#f7b500')}
+          {bar(12, 18, 2.2, 7, '#1e8a4c', '8deg')}
+        </>
+      );
+      break;
+    default:
+      // Padrão (fora de festividade/estação): brilho dourado caprichado.
+      glyph = (
+        <>
+          {bar(11.6, 1.5, 2.8, 23, '#f0a500')}
+          {bar(1.5, 11.6, 23, 2.8, '#f0a500')}
+          {bar(11.6, 4.5, 2.8, 17, '#f7b500', '45deg')}
+          {bar(11.6, 4.5, 2.8, 17, '#f7b500', '-45deg')}
+          {dot(10, 10, 6, '#ffd76a')}
+        </>
+      );
+  }
+  return (
+    <View
+      style={{ width: 26, height: 26 }}
+      accessibilityElementsHidden
+      importantForAccessibility="no-hide-descendants"
+    >
+      {glyph}
+    </View>
+  );
+}
+
+/**
+ * Polegar de voto: toque responde na hora (contagem e preenchimento
+ * otimistas, como antes) e, ao votar, a mãozinha vira por um
+ * instante o símbolo da festividade/estação do tema automático
+ * (ex.: no Natal, árvore de Natal) e volta preenchida na cor do
+ * voto. Curto e suave (~0,9s), só ao votar — desfazer o voto só
+ * volta ao contorno. Respeita "reduzir movimento" (sem símbolo,
+ * preenchimento direto).
+ */
 function ThumbButton({
   kind, count, voted, surface, onPress,
 }: {
@@ -214,15 +462,75 @@ function ThumbButton({
   const { C } = useTheme();
   const styles = useMemo(() => makeStyles(C, false), [C]);
   const scale = useState(() => new Animated.Value(1))[0];
+  const thumbOpacity = useState(() => new Animated.Value(1))[0];
+  const symbolOpacity = useState(() => new Animated.Value(0))[0];
+  const symbolScale = useState(() => new Animated.Value(0.6))[0];
+  const symbolRotate = useState(() => new Animated.Value(0))[0];
+  const [symbolOn, setSymbolOn] = useState(false);
   const first = useRef(true);
+  const animRef = useRef<Animated.CompositeAnimation | null>(null);
   useEffect(() => {
     if (first.current) { first.current = false; return; }
-    if (isReducedMotion()) return;
-    Animated.sequence([
-      Animated.spring(scale, { toValue: 1.35, useNativeDriver: true, speed: 55, bounciness: 9 }),
-      Animated.spring(scale, { toValue: 1, useNativeDriver: true, speed: 32, bounciness: 5 }),
-    ]).start();
-  }, [voted, scale]);
+    animRef.current?.stop();
+    if (isReducedMotion() || !voted) {
+      thumbOpacity.setValue(1);
+      symbolOpacity.setValue(0);
+      setSymbolOn(false);
+      if (!isReducedMotion()) {
+        Animated.sequence([
+          Animated.spring(scale, { toValue: 1.22, useNativeDriver: true, speed: 55, bounciness: 8 }),
+          Animated.spring(scale, { toValue: 1, useNativeDriver: true, speed: 32, bounciness: 5 }),
+        ]).start();
+      }
+      return;
+    }
+    setSymbolOn(true);
+    symbolOpacity.setValue(0);
+    symbolScale.setValue(0.55);
+    symbolRotate.setValue(-1);
+    thumbOpacity.setValue(1);
+    const anim = Animated.sequence([
+      // Mãozinha preenchida aparece com pop e vira o símbolo…
+      Animated.parallel([
+        Animated.spring(scale, { toValue: 1.3, useNativeDriver: true, speed: 55, bounciness: 8 }),
+        Animated.timing(thumbOpacity, {
+          toValue: 0, duration: 150, delay: 90,
+          easing: Easing.out(Easing.cubic), useNativeDriver: true,
+        }),
+        Animated.timing(symbolOpacity, {
+          toValue: 1, duration: 170, delay: 90,
+          easing: Easing.out(Easing.cubic), useNativeDriver: true,
+        }),
+        Animated.spring(symbolScale, {
+          toValue: 1.18, useNativeDriver: true, speed: 42, bounciness: 9, delay: 90,
+        }),
+        Animated.timing(symbolRotate, {
+          toValue: 1, duration: 300, delay: 90,
+          easing: Easing.out(Easing.cubic), useNativeDriver: true,
+        }),
+      ]),
+      Animated.delay(420),
+      // …e volta para a mãozinha preenchida colorida.
+      Animated.parallel([
+        Animated.timing(symbolOpacity, {
+          toValue: 0, duration: 160,
+          easing: Easing.in(Easing.cubic), useNativeDriver: true,
+        }),
+        Animated.timing(symbolScale, {
+          toValue: 0.7, duration: 160,
+          easing: Easing.in(Easing.cubic), useNativeDriver: true,
+        }),
+        Animated.timing(thumbOpacity, {
+          toValue: 1, duration: 180, delay: 40,
+          easing: Easing.out(Easing.cubic), useNativeDriver: true,
+        }),
+        Animated.spring(scale, { toValue: 1, useNativeDriver: true, speed: 34, bounciness: 6 }),
+      ]),
+    ]);
+    animRef.current = anim;
+    anim.start(({ finished }) => { if (finished) setSymbolOn(false); });
+    return () => { anim.stop(); };
+  }, [voted, scale, thumbOpacity, symbolOpacity, symbolScale, symbolRotate]);
   return (
     <Pressable
       onPress={onPress}
@@ -232,8 +540,29 @@ function ThumbButton({
       accessibilityLabel={kind === 'up' ? 'Achei útil' : 'Não achei útil'}
       style={({ pressed }) => [styles.thumbBtn, pressed && { opacity: 0.65 }]}
     >
-      <Animated.View style={{ transform: [{ scale }] }}>
-        <ThumbIcon kind={kind} filled={voted} surface={surface} />
+      <Animated.View style={{ width: 26, height: 26, transform: [{ scale }] }}>
+        <Animated.View style={{ opacity: thumbOpacity }}>
+          <ThumbIcon kind={kind} filled={voted} surface={surface} />
+        </Animated.View>
+        {symbolOn ? (
+          <Animated.View
+            pointerEvents="none"
+            style={{
+              position: 'absolute', left: 0, top: 0,
+              opacity: symbolOpacity,
+              transform: [
+                { scale: symbolScale },
+                {
+                  rotate: symbolRotate.interpolate({
+                    inputRange: [-1, 1], outputRange: ['-10deg', '8deg'],
+                  }),
+                },
+              ],
+            }}
+          >
+            <SeasonalSymbol theme={autoTheme()} surface={surface} />
+          </Animated.View>
+        ) : null}
       </Animated.View>
       {count !== undefined ? (
         <Text
@@ -323,8 +652,8 @@ export function Reviews({
   const [displayStars, setDisplayStars] = useState(5);
   const [formText, setFormText] = useState('');
   const [formBusy, setFormBusy] = useState(false);
-  // Aviso dentro da folha (ex.: salvou, mas a lista ainda não
-  // confirmou) — sem fechar a folha nem perder o texto.
+  // Aviso dentro da folha só para erro REAL do POST — sem fechar a
+  // folha nem perder o texto. Salvou, a folha fecha na hora.
   const [formNote, setFormNote] = useState<string | null>(null);
   const [replyBusy, setReplyBusy] = useState(false);
   const formBusyRef = useRef(false);
@@ -362,6 +691,47 @@ export function Reviews({
 
   // Ação interrompida pelo login: retomada sozinha após entrar.
   const pendingRef = useRef<PendingAction | null>(null);
+
+  // Reconciliação silenciosa pós-POST (v1.0.7): a folha fecha
+  // confiando na resposta do POST e leituras frescas em intervalos
+  // crescentes só servem para limpar o pendente quando o servidor
+  // já devolver a avaliação. Sem aviso nenhum para o usuário.
+  const reconcileTimersRef = useRef<ReturnType<typeof setTimeout>[]>([]);
+  const reconcileSeqRef = useRef(0);
+  const reloadRef = useRef(reload);
+  useEffect(() => { reloadRef.current = reload; }, [reload]);
+  useEffect(
+    () => () => {
+      reconcileSeqRef.current += 1;
+      reconcileTimersRef.current.forEach(clearTimeout);
+      reconcileTimersRef.current = [];
+    },
+    [],
+  );
+
+  const scheduleReconcile = useCallback(() => {
+    const seq = reconcileSeqRef.current + 1;
+    reconcileSeqRef.current = seq;
+    reconcileTimersRef.current.forEach(clearTimeout);
+    reconcileTimersRef.current = [];
+    for (const delay of [2000, 5000, 15000, 45000]) {
+      const timer = setTimeout(() => {
+        if (reconcileSeqRef.current !== seq) return;
+        void reloadRef
+          .current({ fresh: true })
+          .then((result) => {
+            // Servidor confirmou: para de reconciliar.
+            if (result?.mineConfirmed && reconcileSeqRef.current === seq) {
+              reconcileSeqRef.current += 1;
+              reconcileTimersRef.current.forEach(clearTimeout);
+              reconcileTimersRef.current = [];
+            }
+          })
+          .catch(() => {});
+      }, delay);
+      reconcileTimersRef.current.push(timer);
+    }
+  }, []);
 
   const baseReviews = stats?.reviews ?? [];
   const reviews = useMemo(
@@ -530,30 +900,19 @@ export function Reviews({
       const { review } = await postReview(
         app.id, formStars, formText.trim().slice(0, 500),
       );
-      // Salvou de verdade (resposta do POST): a avaliação entra na
-      // tela já, a partir dessa resposta — não depende de reler a
-      // lista, que pode vir velha do cache/KV por alguns segundos.
+      // Salvou de verdade: o POST só responde depois da escrita
+      // aceita, então a folha FECHA confiando nele — sem esperar a
+      // lista confirmar. A avaliação entra na tela já, a partir
+      // dessa resposta (otimista confirmado, mesclada sobre
+      // leituras ainda velhas do KV/cache), e a reconciliação em
+      // segundo plano (2/5/15/45s, leituras frescas) só limpa o
+      // pendente quando o servidor devolver a avaliação. Era a
+      // espera pela confirmação da lista (janela curta demais para
+      // a consistência eventual do KV) que mostrava o aviso
+      // vermelho falso mesmo salvando.
       onConfirmedReview(review);
-      // Verificação: novas leituras frescas (sem cache, com
-      // cache-bust) até o servidor devolver a avaliação. Só fecha a
-      // folha quando confirmar; se não confirmar nas tentativas,
-      // avisa dentro da folha, sem fechar nem perder o texto — tocar
-      // em Publicar de novo é seguro (uma avaliação por perfil).
-      let confirmed = false;
-      for (const delay of [0, 700, 1500, 3000]) {
-        if (delay) await sleep(delay);
-        const result = await reload({ fresh: true }).catch(() => null);
-        if (result?.mineConfirmed) { confirmed = true; break; }
-      }
-      if (confirmed) {
-        closeForm();
-      } else {
-        setFormNote(
-          'Sua avaliação foi salva e já aparece na página, mas a lista ' +
-          'ainda não confirmou por aqui. Se ela não estiver lá ao ' +
-          'fechar, toque em Publicar de novo — seu texto fica guardado.',
-        );
-      }
+      closeForm();
+      scheduleReconcile();
     } catch (e) {
       if (isLoginError(e)) {
         // Sessão venceu: mantém a folha com o texto e retoma o envio

@@ -21,6 +21,7 @@ import {
   cancelDownload, installDownload, openInstallPermission, startDownload,
   useDownloads,
 } from './downloads';
+import { showInfo } from './dialog';
 import { nativeAvailable } from './installed';
 import {
   BG_PRESETS, THEMES, UPDATE_GOLD, UPDATE_GOLD_INK, UPDATE_GOLD_SOFT,
@@ -415,6 +416,102 @@ export function SettingsScreen({
   );
 }
 
+/* ---------- redes sociais oficiais (em breve) ---------- */
+
+/**
+ * Selo verificado oficial da Meta, desenhado: selo azul recortado
+ * (dois quadrados girados atrás do círculo) com o ✓ branco dentro.
+ */
+function VerifiedSeal({ size = 19 }: { size?: number }) {
+  return (
+    <View
+      style={{ width: size, height: size, alignItems: 'center', justifyContent: 'center' }}
+      accessibilityElementsHidden
+      importantForAccessibility="no-hide-descendants"
+    >
+      {[0, 45].map((deg) => (
+        <View
+          key={deg}
+          style={{
+            position: 'absolute', width: size * 0.82, height: size * 0.82,
+            borderRadius: size * 0.24, backgroundColor: '#0095f6',
+            transform: [{ rotate: `${deg}deg` }],
+          }}
+        />
+      ))}
+      <View
+        style={{
+          position: 'absolute', width: size * 0.86, height: size * 0.86,
+          borderRadius: size / 2, backgroundColor: '#0095f6',
+          alignItems: 'center', justifyContent: 'center',
+        }}
+      >
+        <CheckIcon color="#ffffff" size={size * 0.58} />
+      </View>
+    </View>
+  );
+}
+
+/** Instagram desenhado: quadrado arredondado em degradê rosa/laranja
+ *  (faixas), lente e pontinho em contorno branco. Sem conta/link —
+ *  o card é só o anúncio de que vem aí. */
+function InstagramBadge({ size = 48 }: { size?: number }) {
+  return (
+    <View
+      style={{
+        width: size, height: size, borderRadius: size / 2,
+        overflow: 'hidden', alignItems: 'center', justifyContent: 'center',
+        backgroundColor: '#d62976',
+      }}
+    >
+      <View style={{ position: 'absolute', left: 0, right: 0, top: 0, height: '55%', backgroundColor: '#962fbf', opacity: 0.75 }} />
+      <View style={{ position: 'absolute', left: 0, right: 0, bottom: 0, height: '45%', backgroundColor: '#fa7e1e', opacity: 0.85 }} />
+      <View
+        style={{
+          width: size * 0.52, height: size * 0.52, borderRadius: size * 0.17,
+          borderWidth: 2.6, borderColor: '#ffffff',
+          alignItems: 'center', justifyContent: 'center',
+        }}
+      >
+        <View
+          style={{
+            width: size * 0.24, height: size * 0.24, borderRadius: size * 0.12,
+            borderWidth: 2.6, borderColor: '#ffffff',
+          }}
+        />
+        <View
+          style={{
+            position: 'absolute', top: size * 0.055, right: size * 0.055,
+            width: 4, height: 4, borderRadius: 2, backgroundColor: '#ffffff',
+          }}
+        />
+      </View>
+    </View>
+  );
+}
+
+/** Facebook desenhado: círculo azul com o "f" branco. Sem conta/link. */
+function FacebookBadge({ size = 48 }: { size?: number }) {
+  return (
+    <View
+      style={{
+        width: size, height: size, borderRadius: size / 2,
+        backgroundColor: '#1877f2', alignItems: 'center',
+        justifyContent: 'flex-end', overflow: 'hidden',
+      }}
+    >
+      <Text
+        style={{
+          color: '#ffffff', fontSize: size * 0.78, fontWeight: '800',
+          lineHeight: size * 0.86, marginBottom: -size * 0.1,
+        }}
+      >
+        f
+      </Text>
+    </View>
+  );
+}
+
 /* ---------- página Informações do app ---------- */
 
 /**
@@ -486,33 +583,30 @@ export function AppInfoScreen({
             </View>
             <View style={{ flex: 1 }}>
               <Text style={styles.appInfoName}>i3-Store</Text>
-              <Text style={styles.cardSub}>Loja de aplicativos</Text>
             </View>
           </View>
-          <Text style={[styles.cardSub, { marginTop: 14 }]}>
-            A loja oficial dos seus aplicativos
-          </Text>
+          {/* Versão e desenvolvedor dentro do card do nome, como
+              subcard — sem o bloco separado de antes. */}
+          <View style={styles.appInfoSubcard}>
+            {(
+              [
+                ['Desenvolvedor', 'Gabriel Silva'],
+                ['Versão instalada', installedVersion],
+              ] as [string, string][]
+            ).map(([k, v], i) => (
+              <View
+                key={k}
+                style={[styles.subcardRow, i > 0 && styles.subcardRowBorder]}
+              >
+                <Text style={styles.infoKey}>{k}</Text>
+                <Text style={styles.infoValue}>{v}</Text>
+              </View>
+            ))}
+          </View>
         </View>
       </Enter>
 
       <Enter index={2}>
-        <View style={{ marginTop: 10 }}>
-          {(
-            [
-              ['Desenvolvedor', 'Gabriel Silva'],
-              ['Versão instalada', installedVersion],
-              ['Atualizações', 'Automáticas pela própria loja'],
-            ] as [string, string][]
-          ).map(([k, v]) => (
-            <View key={k} style={styles.infoRow}>
-              <Text style={styles.infoKey}>{k}</Text>
-              <Text style={styles.infoValue}>{v}</Text>
-            </View>
-          ))}
-        </View>
-      </Enter>
-
-      <Enter index={3}>
         {hasUpdate && storeApp ? (
           <View style={{ marginTop: 22 }}>
             <View style={styles.updateBox}>
@@ -639,7 +733,7 @@ export function AppInfoScreen({
       </Enter>
 
       {!nativeAvailable ? (
-        <Enter index={4}>
+        <Enter index={3}>
           <Text style={styles.nativeNote}>
             Nesta compilação, a detecção de aplicativos instalados está
             indisponível — a loja pode mostrar OBTER para aplicativo já
@@ -647,6 +741,53 @@ export function AppInfoScreen({
           </Text>
         </Enter>
       ) : null}
+      {/* Redes sociais oficiais, ao final: cards no estilo do
+          "Gabriel no GitHub", com selo verificado e "Em breve" em
+          dourado. Ainda sem contas/links: tocar avisa no diálogo
+          flutuante do app. */}
+      <Enter index={4}>
+        <View style={{ marginTop: 22, gap: 12 }}>
+          {(
+            [
+              {
+                name: 'Instagram Oficial',
+                badge: <InstagramBadge />,
+              },
+              {
+                name: 'Facebook Oficial',
+                badge: <FacebookBadge />,
+              },
+            ]
+          ).map((social) => (
+            <PressScale
+              key={social.name}
+              style={styles.socialCard}
+              onPress={() =>
+                void showInfo(
+                  social.name,
+                  'As redes sociais do projeto e do criador ainda não ' +
+                    'estão disponíveis. Quando estiverem prontas, elas ' +
+                    'vão aparecer aqui.',
+                  'Entendi',
+                )
+              }
+              accessibilityLabel={`${social.name} verificado — em breve`}
+            >
+              {social.badge}
+              <View style={{ flex: 1 }}>
+                <View style={styles.socialNameRow}>
+                  <Text style={styles.socialName}>{social.name}</Text>
+                  <VerifiedSeal />
+                </View>
+                <Text style={[styles.socialSoon, { color: goldInk }]}>
+                  Em breve
+                </Text>
+              </View>
+              <CircleArrow />
+            </PressScale>
+          ))}
+        </View>
+      </Enter>
     </ScrollView>
   );
 }
@@ -1113,10 +1254,23 @@ function makeStyles(C: Palette) {
     },
     appInfoHead: { flexDirection: 'row', alignItems: 'center', gap: 16 },
     appInfoName: { fontSize: 24, fontWeight: '800', color: C.ink },
-    infoRow: {
-      flexDirection: 'row', justifyContent: 'space-between', gap: 16,
-      paddingVertical: 12, borderBottomWidth: 1, borderBottomColor: C.lineL,
+    appInfoSubcard: {
+      marginTop: 16, backgroundColor: C.creamCard, borderWidth: 1,
+      borderColor: C.lineL, borderRadius: 18, paddingHorizontal: 16,
     },
+    subcardRow: {
+      flexDirection: 'row', justifyContent: 'space-between', gap: 16,
+      paddingVertical: 12,
+    },
+    subcardRowBorder: { borderTopWidth: 1, borderTopColor: C.lineL },
+    socialCard: {
+      flexDirection: 'row', alignItems: 'center', gap: 14,
+      backgroundColor: C.white, borderWidth: 1, borderColor: C.lineL,
+      borderRadius: 22, paddingHorizontal: 16, paddingVertical: 14,
+    },
+    socialNameRow: { flexDirection: 'row', alignItems: 'center', gap: 7 },
+    socialName: { color: C.ink, fontWeight: '700', fontSize: 16.5 },
+    socialSoon: { fontWeight: '700', fontSize: 13.5, marginTop: 3 },
     infoKey: { color: C.mut, fontSize: 15 },
     infoValue: {
       color: C.ink, fontSize: 15, fontWeight: '600',

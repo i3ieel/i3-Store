@@ -709,93 +709,94 @@ export function Avatar({ name, photo, size = 40 }: { name: string; photo?: strin
 
 /**
  * Painel que expande/recolhe com altura animada + fade, numa cópia
- * só do conteúdo (a v1.0.5 renderizava uma cópia invisível de
- * medição e outra visível: as duas podiam medir alturas diferentes
- * e a animação reiniciava quando a medição mudava no meio do
- * caminho, dessincronizando a seta do conteúdo). Aqui o conteúdo
- * fica absoluto dentro do container clipado e mede a própria altura
- * natural mesmo fechado; a altura do container anima entre 0 e essa
- * medida, na mesma duração/easing da seta. Fechado, não recebe
- * toques nem leitor de tela, mas continua montado — nada de
- * montar/desmontar no fim da animação (outra fonte de salto).
- * Antes da primeira medição, aberto já nasce na altura natural
- * (sem pular de 0 para o tamanho final) e fechado nasce em 0.
+ * só do conteúdo. O conteúdo mede a própria altura natural mesmo
+ * fechado (absoluto dentro do container clipado, largura cheia) e a
+ * altura do container anima entre 0 e essa medida, na mesma
+ * duração/easing da seta. Fechado, não recebe toques nem leitor de
+ * tela, mas continua montado — nada de montar/desmontar no fim da
+ * animação (fonte de salto).
+ *
+ * Correções da v1.0.7 (Segurança dos dados sobrepondo a seção
+ * seguinte/cortada e primeira expansão do Suporte grosseira):
+ * 1) `collapsable={false}` no container e no conteúdo: no Android,
+ *    Views sem fundo podem ser achatadas (flattening) e o
+ *    `overflow: hidden` do container se perdia — o texto absoluto
+ *    vazava por cima da seção seguinte durante a animação.
+ * 2) Toque ANTES da primeira medição (página recém-aberta, conteúdo
+ *    ainda sem onLayout): antes, abrir sem medida caía em altura
+ *    natural instantânea (expansão grosseira, sem animação) e só as
+ *    seguintes animavam. Agora o painel segura a altura inicial
+ *    (0 fechado / natural aberto) até a medida chegar e então anima
+ *    de verdade até o alvo.
+ * 3) Mudança de medida de 1px (arredondamento) não reinicia a
+ *    animação no meio do caminho.
+ * Quem nasce aberto (ex.: o resumo da Segurança) já nasce na altura
+ * natural, sem pular de 0 para o tamanho final.
  */
 export function AnimatedCollapse({
   open, children, style, delayMs = 0, durationMs = EXPAND_MS,
+  fadeMs, fadeDelayMs = 0,
 }: {
   open: boolean;
   children: React.ReactNode;
   style?: StyleProp<ViewStyle>;
   delayMs?: number;
   durationMs?: number;
+  /** Duração do fade (padrão: quase a da altura). */
+  fadeMs?: number;
+  /** Atraso só do fade, sem atrasar a altura. */
+  fadeDelayMs?: number;
 }) {
   const [measured, setMeasured] = useState<number | null>(null);
   const height = useState(() => new Animated.Value(0))[0];
   const opacity = useState(() => new Animated.Value(open ? 1 : 0))[0];
+  const initialOpen = useRef(open);
   const firstMeasure = useRef(true);
   const prevOpen = useRef(open);
   const animRef = useRef<Animated.CompositeAnimation | null>(null);
 
   useEffect(() => {
     if (measured === null) return;
+    const target = open ? measured : 0;
+    const toggled = firstMeasure.current
+      ? open !== initialOpen.current
+      : prevOpen.current !== open;
     if (firstMeasure.current) {
       firstMeasure.current = false;
       prevOpen.current = open;
-      height.setValue(open ? measured : 0);
-      opacity.setValue(open ? 1 : 0);
-      return;
+      if (open === initialOpen.current) {
+        // Nasceu assim e ninguém mexeu: acerta sem animar.
+        height.setValue(target);
+        opacity.setValue(open ? 1 : 0);
+        return;
+      }
+      // Mexeu antes de medir: parte da altura inicial (natural se
+      // nasceu aberto, 0 se nasceu fechado) e anima até o alvo.
+      height.setValue(initialOpen.current ? measured : 0);
+      opacity.setValue(initialOpen.current ? 1 : 0);
     }
-    const toggled = prevOpen.current !== open;
     prevOpen.current = open;
     animRef.current?.stop();
-    if (!open) {
-      // Fechando (ou conteúdo mudando já fechado): altura vai a 0 na
-      // mesma duração da seta; sem atraso, para seta e conteúdo
-      // andarem juntos do começo ao fim.
-      const anim = Animated.parallel([
-        Animated.sequence([
-          Animated.delay(reducedMotion || !toggled ? 0 : delayMs),
-          Animated.timing(height, {
-            toValue: 0,
-            duration: reducedMotion ? 0 : durationMs,
-            easing: Easing.inOut(Easing.cubic),
-            useNativeDriver: false,
-          }),
-        ]),
-        Animated.sequence([
-          Animated.delay(reducedMotion || !toggled ? 0 : delayMs),
-          Animated.timing(opacity, {
-            toValue: 0,
-            duration: reducedMotion ? 0 : Math.max(0, durationMs - 40),
-            easing: Easing.inOut(Easing.cubic),
-            useNativeDriver: false,
-          }),
-        ]),
-      ]);
-      animRef.current = anim;
-      anim.start();
-      return;
-    }
-    // Abrindo: altura até a medida natural. Já aberto e o conteúdo
-    // mudou de altura (tema, texto, rotação): reajuste rápido e sem
-    // atraso, sem reiniciar uma abertura em andamento do zero —
-    // a animação parte do valor atual.
+    const fadeDuration = fadeMs ?? Math.max(0, durationMs - 40);
     const anim = Animated.parallel([
       Animated.sequence([
         Animated.delay(reducedMotion || !toggled ? 0 : delayMs),
         Animated.timing(height, {
-          toValue: measured,
+          toValue: target,
+          // Já no estado e o conteúdo mudou de altura (tema, texto,
+          // rotação): reajuste rápido, partindo do valor atual.
           duration: reducedMotion ? 0 : toggled ? durationMs : Math.min(durationMs, 200),
           easing: Easing.inOut(Easing.cubic),
           useNativeDriver: false,
         }),
       ]),
       Animated.sequence([
-        Animated.delay(reducedMotion || !toggled ? 0 : delayMs),
+        Animated.delay(
+          reducedMotion || !toggled ? 0 : delayMs + fadeDelayMs,
+        ),
         Animated.timing(opacity, {
-          toValue: 1,
-          duration: reducedMotion ? 0 : Math.max(0, durationMs - 40),
+          toValue: open ? 1 : 0,
+          duration: reducedMotion ? 0 : fadeDuration,
           easing: Easing.inOut(Easing.cubic),
           useNativeDriver: false,
         }),
@@ -803,25 +804,43 @@ export function AnimatedCollapse({
     ]);
     animRef.current = anim;
     anim.start();
-  }, [open, measured, height, opacity, delayMs, durationMs]);
+    return () => { anim.stop(); };
+  }, [open, measured, height, opacity, delayMs, durationMs, fadeMs, fadeDelayMs]);
 
+  // Antes da primeira medição: quem nasceu aberto e não foi mexido
+  // fica em altura natural (conteúdo em fluxo); nos outros casos a
+  // altura segura em 0 (fechado) ou natural (aberto mexido, até a
+  // medida chegar e a animação de fechamento começar dela).
+  const naturalBeforeMeasure = measured === null && initialOpen.current;
   return (
     <Animated.View
+      collapsable={false}
       pointerEvents={open ? 'auto' : 'none'}
       accessibilityElementsHidden={!open}
       importantForAccessibility={open ? 'auto' : 'no-hide-descendants'}
       style={[
         {
           position: 'relative', overflow: 'hidden',
-          height: measured === null ? (open ? undefined : 0) : height,
-          opacity: measured === null ? (open ? 1 : 0) : opacity,
+          height:
+            measured === null
+              ? naturalBeforeMeasure
+                ? undefined
+                : 0
+              : height,
+          opacity:
+            measured === null
+              ? initialOpen.current
+                ? 1
+                : 0
+              : opacity,
         },
         style,
       ]}
     >
       <View
+        collapsable={false}
         style={
-          measured === null
+          naturalBeforeMeasure
             ? undefined
             : { position: 'absolute', left: 0, right: 0, top: 0 }
         }
@@ -832,10 +851,12 @@ export function AnimatedCollapse({
           // do re-render trocar o conteúdo para absoluto — senão um
           // painel que nasce aberto pisca em altura 0 por um frame.
           if (firstMeasure.current) {
-            height.setValue(open ? h : 0);
-            opacity.setValue(open ? 1 : 0);
+            height.setValue(initialOpen.current ? h : 0);
+            opacity.setValue(initialOpen.current ? 1 : 0);
           }
-          setMeasured((m) => (m === h ? m : h));
+          setMeasured((m) =>
+            m === h || (m !== null && Math.abs(m - h) <= 1) ? m : h,
+          );
         }}
       >
         {children}
@@ -887,11 +908,11 @@ export function Expandable({
         <CircleArrow open={open} direction="down" dark={dark} />
       </Pressable>
       {preview ? (
-        <AnimatedCollapse open={!open} durationMs={EXPAND_MS}>
+        <AnimatedCollapse open={!open} durationMs={EXPAND_MS} fadeMs={150}>
           <Text style={[styles.expandPreview, dark && { color: C.mutD }]}>{preview}</Text>
         </AnimatedCollapse>
       ) : null}
-      <AnimatedCollapse open={open} durationMs={EXPAND_MS}>
+      <AnimatedCollapse open={open} durationMs={EXPAND_MS} fadeMs={230} fadeDelayMs={50}>
         <View style={{ paddingBottom: 18 }}>{children}</View>
       </AnimatedCollapse>
     </View>
@@ -934,6 +955,7 @@ export function CollapseOut({
       : progress.interpolate({ inputRange: [0, 1], outputRange: [natural, 0] });
   return (
     <Animated.View
+      collapsable={false}
       pointerEvents={active ? 'none' : 'auto'}
       style={[
         style,
@@ -1088,7 +1110,7 @@ const makeStyles = (C: Palette) => StyleSheet.create({
     paddingVertical: 16, gap: 12,
   },
   expandTitle: { fontSize: 20, fontWeight: '700', color: C.ink, flex: 1 },
-  expandPreview: { color: C.mut, fontSize: 15, lineHeight: 21, paddingBottom: 16, marginTop: -6 },
+  expandPreview: { color: C.mut, fontSize: 15, lineHeight: 21, paddingBottom: 16 },
   sheetBackdrop: {
     position: 'absolute', top: 0, left: 0, right: 0, bottom: 0,
     backgroundColor: 'rgba(0,0,0,0.48)',
