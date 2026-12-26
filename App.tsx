@@ -601,6 +601,10 @@ function StoreApp() {
   const featured = apps.find((a) => a.featured && !a.soon) ?? apps.find((a) => !a.soon);
   const soon = apps.filter((a) => a.soon);
   const mine = apps.filter((a) => !a.soon);
+  // Menu inicial: todos os aplicativos disponíveis (menos o destaque,
+  // que já tem card próprio) — aplicativo novo do catálogo aparece aqui
+  // sozinho, não só em recomendados/busca.
+  const available = mine.filter((a) => a.id !== featured?.id);
   const searching = query.trim().length > 0;
   const results = useMemo(() => {
     const q = norm(query);
@@ -828,12 +832,12 @@ function StoreApp() {
     return (
       <PressScale key={app.id} style={styles.card} onPress={() => openDetail(app.id)}>
         <AppIcon app={app} size={60} />
-        <View style={{ flex: 1 }}>
+        <View style={{ flex: 1, minWidth: 0 }}>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-            <Text style={styles.rowName}>{app.name}</Text>
+            <Text style={[styles.rowName, { flexShrink: 1 }]} numberOfLines={1}>{app.name}</Text>
             {app.beta ? (
-              <View style={styles.soonBadge}>
-                <Text style={styles.soonBadgeTxt}>BETA</Text>
+              <View style={[styles.betaBadge, { flexShrink: 0 }]}>
+                <Text style={styles.betaBadgeTxt}>BETA</Text>
               </View>
             ) : null}
           </View>
@@ -984,6 +988,13 @@ function StoreApp() {
                     </View>
                   </View>
                 ) : null}
+
+                {available.length > 0 && (
+                  <>
+                    <Text style={styles.soonTitle}>Aplicativos</Text>
+                    {available.map((a) => appRow(a))}
+                  </>
+                )}
 
                 {soon.length > 0 && (
                   <>
@@ -1397,6 +1408,10 @@ function makeStyles(C: Palette) {
       backgroundColor: C.softCircle, borderRadius: 10, paddingHorizontal: 8, paddingVertical: 3,
     },
     soonBadgeTxt: { color: C.mut, fontSize: 9.5, fontWeight: '800', letterSpacing: 0.4 },
+    betaBadge: {
+      backgroundColor: C.lgold, borderRadius: 10, paddingHorizontal: 8, paddingVertical: 3,
+    },
+    betaBadgeTxt: { color: C.gold, fontSize: 10, fontWeight: '900', letterSpacing: 0.6 },
     soonName: { fontSize: 16.5, fontWeight: '700', color: C.ink, marginTop: 12 },
     soonCat: { fontSize: 13.5, color: C.mut, marginTop: 3 },
     updateCard: {

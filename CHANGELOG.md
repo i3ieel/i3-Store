@@ -1,5 +1,14 @@
 # Novidades da i3-Store
 
+## 1.0.12
+
+## Corrigido
+
+- A Lista de Compras agora aparece no menu inicial da loja, na seção de aplicativos disponíveis, e não só nos recomendados e na busca. O Minha Escala continua em destaque e o Site de Ofertas continua em breve.
+- Em Seus aplicativos, o ícone da i3-Store voltou a ser o ícone de verdade da loja, e não mais igual ao do Minha Escala. A página da i3-Store também mostra o ícone certo.
+- A página da Lista de Compras ganhou galeria de fotos com as telas reais do aplicativo beta: início, lista, código de barras, temas e login. Quando a interface da Lista mudar, a galeria acompanha a versão nova.
+- Na busca, o selo BETA da Lista de Compras fica sempre visível e legível ao lado do nome, sem o botão OBTER esconder a informação de beta.
+
 ## 1.0.11
 
 ## Melhorado

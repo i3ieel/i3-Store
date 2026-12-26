@@ -66,8 +66,16 @@ export const META: Record<string, AppMeta> = {
     chip: 'BETA',
     iconBg: '#b45309',
     iconLabel: '✓',
-    // Sem capturas dele ainda: nenhuma tela inventada.
-    screenshots: [],
+    // Capturas das telas reais da beta 0.1.0-beta.1 (reserva offline;
+    // a galeria principal vem do catálogo do servidor). Quando a
+    // interface da Lista mudar de versão, regenerar as capturas.
+    screenshots: [
+      require('../assets/apps/lista-shot-01-inicio.jpg'),
+      require('../assets/apps/lista-shot-02-lista.jpg'),
+      require('../assets/apps/lista-shot-03-scanner.jpg'),
+      require('../assets/apps/lista-shot-04-tema.jpg'),
+      require('../assets/apps/lista-shot-05-login.jpg'),
+    ],
   },
   'site-de-ofertas': {
     tagline: 'Compare preços e ache a melhor oferta.',
