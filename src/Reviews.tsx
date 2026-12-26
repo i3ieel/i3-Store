@@ -18,6 +18,7 @@ import {
   ActivityIndicator, Animated, Easing, Modal, Pressable,
   ScrollView, StyleSheet, Text, TextInput, View, useWindowDimensions,
 } from 'react-native';
+import Svg, { Path, Rect } from 'react-native-svg';
 import {
   deleteReply, deleteReview, friendlyApiError, postReply, postReview, postVote,
   type PostedReview,
@@ -136,11 +137,13 @@ function DistBar({ pct, index }: { pct: number; index: number }) {
 }
 
 /**
- * Mãozinha de contorno (referência do Gabriel, 2026-12-25): polegar
- * para cima/baixo só no contorno arredondado quando não votou;
- * votado, preenchida — verde no like, vermelho no dislike. Desenhada
- * com formas vetoriais (silhueta externa + miolo menor na cor da
- * superfície = contorno), sem emoji e sem biblioteca nova.
+ * Mãozinha de contorno igual à foto do Gabriel (estilo YouTube):
+ * desenho vetorial de verdade (SVG), contorno grosso e arredondado,
+ * punho separado à esquerda e polegar para cima; o dislike é a
+ * mesma mão virada. Sem voto: só o contorno na cor do texto.
+ * Votado: preenchida — verde no like, vermelho no dislike.
+ * (Antes era montada com Views e o contorno saía fino/torto no
+ * celular dele — correção da v1.0.8.)
  */
 function ThumbIcon({
   kind, filled, surface,
@@ -151,51 +154,41 @@ function ThumbIcon({
 }) {
   const { C } = useTheme();
   const voteColor = kind === 'up' ? LIKE_COLOR : DISLIKE_COLOR;
-  const outline = filled ? voteColor : C.ink;
-  const inner = filled ? voteColor : surface;
-  const silhouette = (color: string) => (
-    <>
-      {/* punho */}
-      <View style={{ position: 'absolute', left: 1, top: 12.5, width: 6, height: 11.5, borderRadius: 2.4, backgroundColor: color }} />
-      {/* mão fechada */}
-      <View style={{ position: 'absolute', left: 8, top: 11, width: 15.5, height: 13, borderRadius: 5.5, backgroundColor: color }} />
-      {/* dedos arredondados à direita */}
-      <View style={{ position: 'absolute', left: 18.5, top: 10.5, width: 5.5, height: 5.5, borderRadius: 2.8, backgroundColor: color }} />
-      <View style={{ position: 'absolute', left: 19, top: 15, width: 5, height: 5, borderRadius: 2.5, backgroundColor: color }} />
-      {/* polegar para cima, levemente inclinado */}
-      <View
-        style={{
-          position: 'absolute', left: 8.2, top: 0.4, width: 7.6, height: 15.5,
-          borderRadius: 3.8, backgroundColor: color,
-          transform: [{ rotate: '-17deg' }],
-        }}
-      />
-    </>
-  );
+  const stroke = filled ? voteColor : C.ink;
+  const fill = filled ? voteColor : 'none';
   return (
     <View
       style={{
-        width: 26, height: 26,
+        width: 27, height: 27,
         transform: [{ rotate: kind === 'down' ? '180deg' : '0deg' }],
       }}
+      accessibilityElementsHidden
+      importantForAccessibility="no-hide-descendants"
     >
-      {silhouette(outline)}
-      {/* miolo menor por cima = efeito de contorno quando não votou */}
-      <View
-        style={{
-          position: 'absolute', left: 0, top: 0, width: 26, height: 26,
-          transform: [{ scale: filled ? 1 : 0.79 }],
-        }}
-      >
-        {silhouette(inner)}
-      </View>
-      {/* separação do punho */}
-      <View
-        style={{
-          position: 'absolute', left: 7.4, top: 13, width: 1.9, height: 10.5,
-          borderRadius: 1, backgroundColor: filled ? surface : outline,
-        }}
-      />
+      <Svg width={27} height={27} viewBox="0 0 24 24">
+        {/* punho */}
+        <Rect
+          x={2.4} y={11} width={4.7} height={9.9} rx={1.7}
+          fill={fill} stroke={stroke} strokeWidth={2.15}
+        />
+        {/* mão com o polegar para cima */}
+        <Path
+          d="M9.3 20.9 L9.3 12.9 C9.3 10.1 10.1 7.5 11.4 5.1
+             C12.1 3.8 13.9 3.5 14.7 4.6 C15.4 5.5 15.2 7.6 14.8 9.3
+             L14.5 10.6 L19.1 10.6 C20.4 10.6 21.3 11.7 21 13
+             L19.8 18.9 C19.5 20.1 18.5 20.9 17.3 20.9 Z"
+          fill={fill} stroke={stroke} strokeWidth={2.15}
+          strokeLinejoin="round" strokeLinecap="round"
+        />
+        {/* separação do punho quando preenchida */}
+        {filled ? (
+          <Path
+            d="M7.1 12.2 L7.1 19.7"
+            stroke={surface} strokeWidth={1.7} strokeLinecap="round"
+            fill="none"
+          />
+        ) : null}
+      </Svg>
     </View>
   );
 }
@@ -442,13 +435,17 @@ function SeasonalSymbol({ theme, surface }: { theme: ThemeId; surface: string })
 }
 
 /**
- * Polegar de voto: toque responde na hora (contagem e preenchimento
- * otimistas, como antes) e, ao votar, a mãozinha vira por um
- * instante o símbolo da festividade/estação do tema automático
- * (ex.: no Natal, árvore de Natal) e volta preenchida na cor do
- * voto. Curto e suave (~0,9s), só ao votar — desfazer o voto só
- * volta ao contorno. Respeita "reduzir movimento" (sem símbolo,
- * preenchimento direto).
+ * Polegar de voto com animação caprichada (refeita na v1.0.8 — a
+ * anterior ficou ruim no celular do Gabriel):
+ * - toque aperta a mãozinha (escala) e solta com elástico;
+ * - ao votar, ela dá um salto com giro leve, VIRA (flip) para o
+ *   símbolo da festividade/estação do tema automático (Natal =
+ *   árvore), com brilhos dourados explodindo ao redor, segura um
+ *   instante e vira de volta já preenchida na cor do voto;
+ * - a contagem dá um pop junto;
+ * - desfazer o voto só volta ao contorno com um pop menor.
+ * Tudo suave e perceptível (~1,1s), sem bloquear o toque (votar de
+ * novo no meio reinicia limpo). Respeita "reduzir movimento".
  */
 function ThumbButton({
   kind, count, voted, surface, onPress,
@@ -462,117 +459,204 @@ function ThumbButton({
   const { C } = useTheme();
   const styles = useMemo(() => makeStyles(C, false), [C]);
   const scale = useState(() => new Animated.Value(1))[0];
-  const thumbOpacity = useState(() => new Animated.Value(1))[0];
-  const symbolOpacity = useState(() => new Animated.Value(0))[0];
-  const symbolScale = useState(() => new Animated.Value(0.6))[0];
-  const symbolRotate = useState(() => new Animated.Value(0))[0];
+  const flip = useState(() => new Animated.Value(0))[0]; // 0 mão, 1 símbolo
+  const burst = useState(() => new Animated.Value(0))[0];
+  const countScale = useState(() => new Animated.Value(1))[0];
   const [symbolOn, setSymbolOn] = useState(false);
   const first = useRef(true);
   const animRef = useRef<Animated.CompositeAnimation | null>(null);
+
   useEffect(() => {
     if (first.current) { first.current = false; return; }
     animRef.current?.stop();
+    // Contagem acompanha com um pop.
+    countScale.setValue(1);
+    if (!isReducedMotion()) {
+      Animated.sequence([
+        Animated.spring(countScale, {
+          toValue: 1.45, speed: 70, bounciness: 6, useNativeDriver: true,
+        }),
+        Animated.spring(countScale, {
+          toValue: 1, speed: 30, bounciness: 8, useNativeDriver: true,
+        }),
+      ]).start();
+    }
     if (isReducedMotion() || !voted) {
-      thumbOpacity.setValue(1);
-      symbolOpacity.setValue(0);
+      flip.setValue(0);
+      burst.setValue(0);
       setSymbolOn(false);
       if (!isReducedMotion()) {
         Animated.sequence([
-          Animated.spring(scale, { toValue: 1.22, useNativeDriver: true, speed: 55, bounciness: 8 }),
-          Animated.spring(scale, { toValue: 1, useNativeDriver: true, speed: 32, bounciness: 5 }),
+          Animated.spring(scale, {
+            toValue: 1.28, speed: 60, bounciness: 7, useNativeDriver: true,
+          }),
+          Animated.spring(scale, {
+            toValue: 1, speed: 30, bounciness: 9, useNativeDriver: true,
+          }),
         ]).start();
+      } else {
+        scale.setValue(1);
       }
       return;
     }
     setSymbolOn(true);
-    symbolOpacity.setValue(0);
-    symbolScale.setValue(0.55);
-    symbolRotate.setValue(-1);
-    thumbOpacity.setValue(1);
+    flip.setValue(0);
+    burst.setValue(0);
+    scale.setValue(1);
     const anim = Animated.sequence([
-      // Mãozinha preenchida aparece com pop e vira o símbolo…
+      // Salto da mãozinha já preenchida…
+      Animated.spring(scale, {
+        toValue: 1.38, speed: 52, bounciness: 9, useNativeDriver: true,
+      }),
+      // …virando para o símbolo da época, com brilhos ao redor…
       Animated.parallel([
-        Animated.spring(scale, { toValue: 1.3, useNativeDriver: true, speed: 55, bounciness: 8 }),
-        Animated.timing(thumbOpacity, {
-          toValue: 0, duration: 150, delay: 90,
+        Animated.timing(flip, {
+          toValue: 1, duration: 300,
+          easing: Easing.inOut(Easing.cubic), useNativeDriver: true,
+        }),
+        Animated.timing(burst, {
+          toValue: 1, duration: 520,
           easing: Easing.out(Easing.cubic), useNativeDriver: true,
         }),
-        Animated.timing(symbolOpacity, {
-          toValue: 1, duration: 170, delay: 90,
-          easing: Easing.out(Easing.cubic), useNativeDriver: true,
-        }),
-        Animated.spring(symbolScale, {
-          toValue: 1.18, useNativeDriver: true, speed: 42, bounciness: 9, delay: 90,
-        }),
-        Animated.timing(symbolRotate, {
-          toValue: 1, duration: 300, delay: 90,
-          easing: Easing.out(Easing.cubic), useNativeDriver: true,
+        Animated.spring(scale, {
+          toValue: 1.22, speed: 30, bounciness: 7, useNativeDriver: true,
         }),
       ]),
-      Animated.delay(420),
-      // …e volta para a mãozinha preenchida colorida.
+      Animated.delay(430),
+      // …e virando de volta para a mãozinha preenchida colorida.
       Animated.parallel([
-        Animated.timing(symbolOpacity, {
-          toValue: 0, duration: 160,
-          easing: Easing.in(Easing.cubic), useNativeDriver: true,
+        Animated.timing(flip, {
+          toValue: 0, duration: 300,
+          easing: Easing.inOut(Easing.cubic), useNativeDriver: true,
         }),
-        Animated.timing(symbolScale, {
-          toValue: 0.7, duration: 160,
-          easing: Easing.in(Easing.cubic), useNativeDriver: true,
+        Animated.spring(scale, {
+          toValue: 1, speed: 28, bounciness: 10, useNativeDriver: true,
         }),
-        Animated.timing(thumbOpacity, {
-          toValue: 1, duration: 180, delay: 40,
-          easing: Easing.out(Easing.cubic), useNativeDriver: true,
-        }),
-        Animated.spring(scale, { toValue: 1, useNativeDriver: true, speed: 34, bounciness: 6 }),
       ]),
     ]);
     animRef.current = anim;
     anim.start(({ finished }) => { if (finished) setSymbolOn(false); });
     return () => { anim.stop(); };
-  }, [voted, scale, thumbOpacity, symbolOpacity, symbolScale, symbolRotate]);
+  }, [voted, scale, flip, burst, countScale]);
+
+  const thumbFlip = {
+    opacity: flip.interpolate({
+      inputRange: [0, 0.45, 0.55, 1], outputRange: [1, 1, 0, 0],
+    }),
+    transform: [{
+      scaleX: flip.interpolate({
+        inputRange: [0, 0.5, 1], outputRange: [1, 0.08, 1],
+      }),
+    }],
+  };
+  const symbolFlip = {
+    opacity: flip.interpolate({
+      inputRange: [0, 0.45, 0.55, 1], outputRange: [0, 0, 1, 1],
+    }),
+    transform: [
+      {
+        scaleX: flip.interpolate({
+          inputRange: [0, 0.5, 1], outputRange: [1, 0.08, 1],
+        }),
+      },
+      {
+        scale: flip.interpolate({
+          inputRange: [0, 1], outputRange: [0.85, 1.12],
+        }),
+      },
+    ],
+  };
   return (
     <Pressable
       onPress={onPress}
+      onPressIn={() => {
+        if (!isReducedMotion()) {
+          Animated.spring(scale, {
+            toValue: 0.82, speed: 80, bounciness: 3, useNativeDriver: true,
+          }).start();
+        }
+      }}
+      onPressOut={() => {
+        if (!isReducedMotion() && !voted) {
+          Animated.spring(scale, {
+            toValue: 1, speed: 36, bounciness: 10, useNativeDriver: true,
+          }).start();
+        }
+      }}
       hitSlop={8}
       accessibilityRole="button"
       accessibilityState={{ selected: voted }}
       accessibilityLabel={kind === 'up' ? 'Achei útil' : 'Não achei útil'}
-      style={({ pressed }) => [styles.thumbBtn, pressed && { opacity: 0.65 }]}
+      style={styles.thumbBtn}
     >
-      <Animated.View style={{ width: 26, height: 26, transform: [{ scale }] }}>
-        <Animated.View style={{ opacity: thumbOpacity }}>
+      <Animated.View
+        style={{ width: 27, height: 27, transform: [{ scale }] }}
+      >
+        <Animated.View style={thumbFlip}>
           <ThumbIcon kind={kind} filled={voted} surface={surface} />
         </Animated.View>
         {symbolOn ? (
           <Animated.View
             pointerEvents="none"
-            style={{
-              position: 'absolute', left: 0, top: 0,
-              opacity: symbolOpacity,
-              transform: [
-                { scale: symbolScale },
-                {
-                  rotate: symbolRotate.interpolate({
-                    inputRange: [-1, 1], outputRange: ['-10deg', '8deg'],
-                  }),
-                },
-              ],
-            }}
+            style={[
+              { position: 'absolute', left: 0.5, top: 0.5 },
+              symbolFlip,
+            ]}
           >
             <SeasonalSymbol theme={autoTheme()} surface={surface} />
           </Animated.View>
         ) : null}
+        {/* Brilhos dourados explodindo ao votar. */}
+        {symbolOn
+          ? [0, 60, 120, 180, 240, 300].map((deg) => {
+              const rad = (deg * Math.PI) / 180;
+              return (
+                <Animated.View
+                  key={deg}
+                  pointerEvents="none"
+                  style={{
+                    position: 'absolute', left: 11.5, top: 11.5,
+                    width: 4, height: 4, borderRadius: 2,
+                    backgroundColor: '#f7b500',
+                    opacity: burst.interpolate({
+                      inputRange: [0, 0.25, 1], outputRange: [0, 1, 0],
+                    }),
+                    transform: [
+                      {
+                        translateX: burst.interpolate({
+                          inputRange: [0, 1],
+                          outputRange: [0, Math.cos(rad) * 21],
+                        }),
+                      },
+                      {
+                        translateY: burst.interpolate({
+                          inputRange: [0, 1],
+                          outputRange: [0, Math.sin(rad) * 21],
+                        }),
+                      },
+                      {
+                        scale: burst.interpolate({
+                          inputRange: [0, 0.4, 1],
+                          outputRange: [0.5, 1.25, 0.4],
+                        }),
+                      },
+                    ],
+                  }}
+                />
+              );
+            })
+          : null}
       </Animated.View>
       {count !== undefined ? (
-        <Text
+        <Animated.Text
           style={[
             styles.thumbCount,
             voted && { color: kind === 'up' ? LIKE_COLOR : DISLIKE_COLOR },
+            { transform: [{ scale: countScale }] },
           ]}
         >
           {count}
-        </Text>
+        </Animated.Text>
       ) : null}
     </Pressable>
   );

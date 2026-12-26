@@ -868,29 +868,19 @@ export function AnimatedCollapse({
 /**
  * Seção expansível (Suporte para apps, Segurança dos dados...):
  * título + seta desenhada em círculo suave, abre/recolhe com o padrão
- * único (altura medida + fade). `preview` é um resumo curto visível só
- * enquanto está fechada — curto de verdade (uma frase), senão o
- * fechado parece aberto.
+ * único (altura medida + fade). Fechada, mostra só título e seta: a
+ * descrição só aparece aberta (pedido do Gabriel, v1.0.8).
  *
- * Sincronização (correção da v1.0.6): resumo e conteúdo animam AO
- * MESMO TEMPO, na mesma duração (300ms) e easing da seta. Antes era
- * em sequência (resumo recolhia, depois o conteúdo expandia, com
- * atrasos): a altura total caía até perto de zero e subia de novo,
- * a seta terminava antes do conteúdo e, como o resumo de Segurança
- * dos dados tinha quase o mesmo texto do conteúdo completo, o card
- * parecia ficar aberto com a seta girando e a tela saltando. Agora a
- * altura total vai direto da altura do resumo para a do conteúdo
- * (e volta), sem mergulho, sem sobreposição fora do crossfade e com
- * seta e conteúdo terminando juntos.
+ * Sincronização (correção da v1.0.6): a seta gira na mesma duração
+ * e easing do conteúdo, terminando juntos.
  */
 export function Expandable({
-  title, children, dark, defaultOpen, preview,
+  title, children, dark, defaultOpen,
 }: {
   title: string;
   children: React.ReactNode;
   dark?: boolean;
   defaultOpen?: boolean;
-  preview?: string;
 }) {
   const { C } = useTheme();
   const styles = useMemo(() => makeStyles(C), [C]);
@@ -907,11 +897,6 @@ export function Expandable({
         <Text style={[styles.expandTitle, dark && { color: C.ink }]}>{title}</Text>
         <CircleArrow open={open} direction="down" dark={dark} />
       </Pressable>
-      {preview ? (
-        <AnimatedCollapse open={!open} durationMs={EXPAND_MS} fadeMs={150}>
-          <Text style={[styles.expandPreview, dark && { color: C.mutD }]}>{preview}</Text>
-        </AnimatedCollapse>
-      ) : null}
       <AnimatedCollapse open={open} durationMs={EXPAND_MS} fadeMs={230} fadeDelayMs={50}>
         <View style={{ paddingBottom: 18 }}>{children}</View>
       </AnimatedCollapse>
@@ -1110,7 +1095,6 @@ const makeStyles = (C: Palette) => StyleSheet.create({
     paddingVertical: 16, gap: 12,
   },
   expandTitle: { fontSize: 20, fontWeight: '700', color: C.ink, flex: 1 },
-  expandPreview: { color: C.mut, fontSize: 15, lineHeight: 21, paddingBottom: 16 },
   sheetBackdrop: {
     position: 'absolute', top: 0, left: 0, right: 0, bottom: 0,
     backgroundColor: 'rgba(0,0,0,0.48)',

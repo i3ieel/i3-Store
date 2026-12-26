@@ -7,6 +7,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Notifications from 'expo-notifications';
 import { StatusBar } from 'expo-status-bar';
+import Svg, { Path } from 'react-native-svg';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator, Animated, AppState, BackHandler, Easing,
@@ -193,6 +194,62 @@ function BellIcon({ color, dotColor }: { color: string; dotColor: string }) {
         marginTop: 3,
       }} />
     </View>
+  );
+}
+
+/**
+ * Ícone Power vermelho (sair da conta), desenhado em vetor: arco
+ * aberto em cima com o traço vertical no meio. Fica no card do
+ * perfil, ao lado do sol/lua e da engrenagem; tocar abre a mesma
+ * confirmação de antes. Entrada com pop suave e toque com escala.
+ */
+function PowerButton({ onPress }: { onPress: () => void }) {
+  const scale = useState(() => new Animated.Value(0.6))[0];
+  const opacity = useState(() => new Animated.Value(0))[0];
+  useEffect(() => {
+    Animated.parallel([
+      Animated.spring(scale, {
+        toValue: 1, speed: 24, bounciness: 8, useNativeDriver: true,
+      }),
+      Animated.timing(opacity, {
+        toValue: 1, duration: isReducedMotion() ? 0 : 260,
+        easing: Easing.out(Easing.cubic), useNativeDriver: true,
+      }),
+    ]).start();
+  }, [scale, opacity]);
+  return (
+    <Pressable
+      onPress={onPress}
+      onPressIn={() =>
+        Animated.spring(scale, {
+          toValue: 0.86, speed: 60, bounciness: 4, useNativeDriver: true,
+        }).start()
+      }
+      onPressOut={() =>
+        Animated.spring(scale, {
+          toValue: 1, speed: 34, bounciness: 9, useNativeDriver: true,
+        }).start()
+      }
+      hitSlop={4}
+      accessibilityRole="button"
+      accessibilityLabel="Sair da conta"
+      style={{
+        width: 40, height: 40, alignItems: 'center', justifyContent: 'center',
+      }}
+    >
+      <Animated.View style={{ opacity, transform: [{ scale }] }}>
+        <Svg width={21} height={21} viewBox="0 0 24 24">
+          <Path
+            d="M12 2.8v8.4"
+            stroke="#e03a2b" strokeWidth={2.7} strokeLinecap="round" fill="none"
+          />
+          <Path
+            d="M6.3 5.6a8.2 8.2 0 1 0 11.4 0"
+            stroke="#e03a2b" strokeWidth={2.7} strokeLinecap="round" fill="none"
+          />
+        </Svg>
+      </Animated.View>
+    </Pressable>
   );
 }
 
@@ -531,9 +588,10 @@ function StoreApp() {
     if (ok) void signOutAll().catch(() => {});
   }, []);
 
-  // Própria i3-Store: versão nova no catálogo acende a bolinha-guia
-  // dourada (foto na Home → engrenagem na Conta → Informações do app
-  // → Atualizar) e some quando estiver atualizada.
+  // Própria i3-Store: versão nova no catálogo mostra o card de nova
+  // versão na tela inicial e acende a bolinha-guia dourada no ícone
+  // Início (para quem está na Conta voltar para lá); some quando
+  // estiver atualizada. Atualizar é só na tela inicial.
   const storeApp = apps.find((a) => a.id === 'i3-store') ?? null;
   const hasStoreUpdate = storeHasUpdate(storeApp);
   const storeInstalledVersion =
@@ -842,25 +900,12 @@ function StoreApp() {
                 <Text style={styles.storeName}>i3-Store</Text>
                 <Text style={styles.storeSub}>Loja oficial dos seus aplicativos</Text>
               </View>
-              {/* Toque no perfil abre a Conta — nunca desconecta direto.
-                  Com versão nova da i3-Store, a bolinha-guia dourada
-                  fica no canto da foto. */}
+              {/* Toque no perfil abre a Conta — nunca desconecta direto. */}
               <Pressable
                 onPress={() => setTab('account')}
-                accessibilityLabel={
-                  hasStoreUpdate
-                    ? 'Minha conta — versão nova da i3-Store disponível'
-                    : 'Minha conta'
-                }
+                accessibilityLabel="Minha conta"
               >
-                <View>
-                  <Avatar name={user?.displayName || 'G'} photo={user?.photoURL || undefined} size={46} />
-                  {hasStoreUpdate ? (
-                    <View style={styles.avatarDot}>
-                      <UpdateDot size={14} />
-                    </View>
-                  ) : null}
-                </View>
+                <Avatar name={user?.displayName || 'G'} photo={user?.photoURL || undefined} size={46} />
               </Pressable>
             </View>
 
@@ -972,10 +1017,12 @@ function StoreApp() {
                     <Text style={styles.installedPillTxt}>Login ativo</Text>
                   </View>
                 </View>
-                {/* Sol/lua e engrenagem pequenos, na mesma linha do card. */}
+                {/* Sol/lua, engrenagem e Power (sair) pequenos, na
+                    mesma linha do card do perfil. */}
                 <View style={styles.accountTools}>
                   <SunMoonToggle />
-                  <GearButton onPress={openSettings} showDot={hasStoreUpdate} />
+                  <GearButton onPress={openSettings} />
+                  <PowerButton onPress={() => void confirmSignOut()} />
                 </View>
               </View>
             ) : (
@@ -984,7 +1031,7 @@ function StoreApp() {
                   <Text style={[styles.rowName, { flex: 1 }]}>Você ainda não entrou</Text>
                   <View style={styles.accountTools}>
                     <SunMoonToggle />
-                    <GearButton onPress={openSettings} showDot={hasStoreUpdate} />
+                    <GearButton onPress={openSettings} />
                   </View>
                 </View>
                 <Text style={styles.rowSub}>
@@ -1008,8 +1055,10 @@ function StoreApp() {
                 <View style={{ flex: 1 }}>
                   <Text style={styles.rowName}>Seus aplicativos</Text>
                   <Text style={styles.rowSub}>
-                    {installedMine.length} instalado{installedMine.length === 1 ? '' : 's'}
-                    {accountAppsOpen ? '' : ' · toque para ver'}
+                    {installedMine.length}{' '}
+                    {installedMine.length === 1
+                      ? 'aplicativo instalado'
+                      : 'aplicativos instalados'}
                   </Text>
                 </View>
                 {installedMine.length > 0 ? (
@@ -1090,15 +1139,6 @@ function StoreApp() {
               </AnimatedCollapse>
             </View>
 
-            {user ? (
-              <PressScale style={styles.aboutCard} onPress={() => void confirmSignOut()}>
-                <View style={{ flex: 1 }}>
-                  <Text style={styles.rowName}>Sair da conta</Text>
-                  <Text style={styles.rowSub}>Pede confirmação antes</Text>
-                </View>
-                <CircleArrow size={34} />
-              </PressScale>
-            ) : null}
           </>
         )}
         </SlideIn>
@@ -1134,6 +1174,13 @@ function StoreApp() {
                 {key === 'home'
                   ? <HomeIcon color={color} filled={active} />
                   : <PersonIcon color={color} filled={active} />}
+                {/* Bolinha-guia: versão nova da i3-Store espera no
+                    card da tela inicial. */}
+                {key === 'home' && hasStoreUpdate && tab !== 'home' ? (
+                  <View style={styles.navDot}>
+                    <UpdateDot size={12} />
+                  </View>
+                ) : null}
               </View>
               <Text style={[styles.navLabel, active && styles.navLabelOn]}>
                 {label}
@@ -1202,23 +1249,14 @@ function StoreApp() {
               onBack={closeSettings}
               onOpenPersonalization={() => setSettingsPage('personalization')}
               onOpenAppInfo={() => setSettingsPage('appinfo')}
-              hasStoreUpdate={hasStoreUpdate}
               installedVersion={storeInstalledVersion}
             />
           ) : settingsPage === 'appinfo' ? (
             <AppInfoScreen
               onBack={() => setSettingsPage('settings')}
-              storeApp={storeApp}
               installedVersion={storeInstalledVersion}
               hasUpdate={hasStoreUpdate}
               catalogKnown={catalogKnown}
-              userLogged={!!user}
-              onRequireLogin={(app) => {
-                setPendingDownload(app);
-                setPendingHome(true);
-                setLoginOpen(true);
-              }}
-              onRefresh={() => void refreshAll()}
             />
           ) : (
             <PersonalizationScreen
@@ -1295,7 +1333,7 @@ function makeStyles(C: Palette) {
     root: { flex: 1, backgroundColor: C.cream },
     content: { paddingHorizontal: 18, paddingTop: 52, paddingBottom: 28 },
     header: { flexDirection: 'row', alignItems: 'center', gap: 14 },
-    avatarDot: { position: 'absolute', top: -4, right: -4, zIndex: 1 },
+    navDot: { position: 'absolute', top: -3, right: -13, zIndex: 1 },
     storeName: { fontSize: 30, fontWeight: '800', color: C.ink },
     storeSub: { fontSize: 14, color: C.mut },
     searchBar: {
@@ -1331,10 +1369,6 @@ function makeStyles(C: Palette) {
     rowName: { fontSize: 18, fontWeight: '700', color: C.ink },
     rowSub: { fontSize: 14, color: C.mut, marginTop: 2, lineHeight: 19 },
     emptyTxt: { color: C.mut, fontSize: 15.5, textAlign: 'center', marginTop: 34, lineHeight: 22 },
-    aboutCard: {
-      flexDirection: 'row', alignItems: 'center', gap: 14, backgroundColor: C.white,
-      borderWidth: 1, borderColor: C.lineL, borderRadius: 20, padding: 16, marginTop: 14,
-    },
     detailOverlay: {
       position: 'absolute', top: 0, left: 0, right: 0, bottom: 0,
       backgroundColor: C.cream, elevation: 6,
@@ -1430,7 +1464,7 @@ function makeStyles(C: Palette) {
       borderRadius: 17, backgroundColor: C.greenSoft,
     },
     navItem: { flex: 1, alignItems: 'center', gap: 3 },
-    navIconWrap: { height: 30, alignItems: 'center', justifyContent: 'center' },
+    navIconWrap: { height: 30, alignItems: 'center', justifyContent: 'center', position: 'relative' },
     navLabel: { fontSize: 13, color: C.mut },
     navLabelOn: { color: C.green, fontWeight: '700' },
     loginTitle: { fontSize: 21, fontWeight: '800', color: C.ink, marginTop: 14 },

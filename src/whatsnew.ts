@@ -11,16 +11,13 @@ export const CURRENT_VERSION: string = appJson.expo.version;
 const SEEN_KEY = 'i3store-whatsnew-seen-version';
 
 /** Notas embutidas da versão atual (mesmo texto da release). */
-export const BUNDLED_NOTES = `## Adicionado
+export const BUNDLED_NOTES = `## Melhorado
 
-- Instagram Oficial e Facebook Oficial ao final de Informações do app: cards no estilo do "Gabriel no GitHub", com selo verificado e "Em breve" em dourado. Tocando, um card flutuante avisa que as redes sociais do projeto e do criador ainda não estão disponíveis.
-- Like e dislike com mãozinhas novas de contorno (referência do YouTube) e animação sazonal ao votar: a mãozinha vira por um instante o símbolo da festividade ou estação do tema automático — no Natal, uma árvore de Natal — e volta preenchida na cor do voto. Respeita o "reduzir movimento" do celular.
-
-## Melhorado
-
-- Publicar avaliação sem aviso falso: salvou, a folha fecha na hora confiando na confirmação do servidor e a avaliação já aparece na página; a conferência da lista continua silenciosa em segundo plano. Erro de verdade continua avisando sem fechar a folha nem perder o texto.
-- Segurança dos dados sem sobrepor nem cortar o texto ao expandir e fechar, e a primeira expansão do Suporte para apps agora abre suave como as seguintes — o mesmo acerto vale para os outros expansíveis.
-- Informações do app mais limpa: saíram "Loja de aplicativos", "A loja oficial dos seus aplicativos" e a linha de Atualizações; a versão instalada e o desenvolvedor Gabriel Silva agora ficam num subcard dentro do card do nome. Atualizar a loja e a bolinha dourada continuam iguais.`
+- Informações do app reorganizada: ao lado do nome i3-Store fica um cardzinho pequeno dizendo só que você está na versão mais recente (ou que há versão nova na tela inicial). Saiu o mecanismo de atualizar de dentro das Configurações — atualizar é só no card de nova versão da tela inicial, sem duplicar. A bolinha dourada agora guia para o Início.
+- Like e dislike dos comentários com as mãozinhas de contorno grosso da referência, desenhadas em vetor, e animação refeita ao pressionar: a mãozinha salta, vira para o símbolo da festividade ou estação (no Natal, a árvore) com brilhos ao redor e volta preenchida na cor do voto. Respeita o "reduzir movimento" do celular.
+- Segurança dos dados fechado mostra só o título e a setinha; a descrição só aparece com o card aberto.
+- Seus aplicativos mostra só quantos aplicativos estão instalados.
+- Sair da conta virou o ícone Power vermelho no card do perfil, ao lado do sol/lua e da engrenagem; tocando, aparece a mesma confirmação de antes. O card grande de sair saiu da Conta.`
 
 /**
  * true quando esta versão ainda não foi "vista" neste aparelho.

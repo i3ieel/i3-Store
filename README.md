@@ -41,11 +41,13 @@ e mesmas avaliações/comentários da loja no site
   `/api/stats?fresh=1`, sem o cache de 60s do servidor) só limpam o
   pendente quando o servidor já devolve a avaliação. Erro real do
   POST continua avisando sem fechar a folha nem perder o texto.
-  Like/dislike são mãozinhas de contorno desenhadas em vetor;
-  ao votar, viram por um instante o símbolo da festividade/estação
-  do tema automático (árvore de Natal, fogos, máscara, ovo,
-  bandeirinha, abóbora, sol, folha, floco, flor) e voltam
-  preenchidas na cor do voto, respeitando "reduzir movimento". Apagar idem: some já e não ressuscita
+  Like/dislike são mãozinhas de contorno grosso desenhadas em vetor
+  SVG (`react-native-svg`, referência do YouTube); ao votar, saltam,
+  viram (flip) para o símbolo da festividade/estação do tema
+  automático (árvore de Natal, fogos, máscara, ovo, bandeirinha,
+  abóbora, sol, folha, floco, flor) com brilhos dourados ao redor e
+  voltam preenchidas na cor do voto, respeitando "reduzir
+  movimento". Apagar idem: some já e não ressuscita
   em leitura velha; sem avaliações o resumo de notas apenas zera
   animado (média 0,0, estrelas e barras vazias, 0 avaliações) sem
   sumir nem fazer a tela saltar, e fica o card "Ver todas as
@@ -66,13 +68,16 @@ e mesmas avaliações/comentários da loja no site
   medição, que era a primeira expansão grosseira).
 - **Versão nova**: ao abrir, ao voltar e em conferência silenciosa com a
   loja aberta, compara instalado × catálogo e avisa por notificação, uma
-  vez por versão. Para a própria i3-Store, a bolinha-guia dourada
-  (mesma cor em toda a trilha) aparece no canto da foto na Home, na
-  engrenagem da Conta e no card Informações do app das Configurações,
-  onde fica o botão de atualizar a loja reusando o mesmo download com
-  progresso real + instalação confirmada pelo Android; some quando
-  atualizada. Informações do app mostra versão instalada e
-  desenvolvedor num subcard dentro do card do nome e, ao final, os
+  vez por versão. Atualizar qualquer aplicativo, inclusive a própria
+  i3-Store, é só no card de nova versão da tela inicial (download com
+  progresso real + instalação confirmada pelo Android) — nas
+  Configurações não há mecanismo de atualização duplicado. Com
+  versão nova da loja, a bolinha-guia dourada aparece no ícone
+  Início da barra inferior para quem está na Conta; some quando
+  atualizada. Informações do app mostra, ao lado do nome, um
+  cardzinho pequeno só com o estado da versão (na mais recente /
+  versão nova na tela inicial), versão instalada e desenvolvedor
+  num subcard dentro do card do nome e, ao final, os
   cards Instagram Oficial e Facebook Oficial (selo verificado
   desenhado, "Em breve" dourado, toque abre diálogo avisando que as
   redes ainda não estão disponíveis — sem contas/links inventados). Recomendações na página de cada aplicativo são um
@@ -80,6 +85,10 @@ e mesmas avaliações/comentários da loja no site
   i3-Store. O servidor recebe webhook do GitHub ao publicar release,
   atualiza o catálogo na hora e empurra push (Expo) para os aparelhos
   registrados; o aviso local continua como rede de segurança.
+- **Conta**: card do perfil com sol/lua, engrenagem e ícone Power
+  vermelho de sair (com a confirmação de sempre); "Seus aplicativos"
+  mostra só quantos estão instalados. Segurança dos dados fechado
+  mostra só título e seta; a descrição só aparece aberto.
 - **Personalização**: modo claro/escuro (sol/lua na Conta), temas festivos
   e de estação com versão clara e escura (automático: festividade da época,
   senão a estação do ano), plano de fundo do tema, predefinido ou foto da

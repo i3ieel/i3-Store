@@ -1,35 +1,29 @@
 // Configurações, Personalização e Informações do app da i3-Store:
-// sol/lua discreto que troca claro/escuro animando, engrenagem (com a
-// bolinha-guia dourada quando há versão nova da loja) que abre as
-// Configurações, card de Personalização simplificado, página de
-// Personalização (aparência, plano de fundo e animações de tela) e
-// Informações do app com a função de atualizar a própria i3-Store
-// reusando o download com progresso real + instalação confirmada pelo
-// Android. Entrada escalonada suave, ícones desenhados com Views.
+// sol/lua discreto que troca claro/escuro animando, engrenagem que
+// abre as Configurações, card de Personalização simplificado, página
+// de Personalização (aparência, plano de fundo e animações de tela) e
+// Informações do app só com os dados da i3-Store e o cardzinho de
+// versão ao lado do nome — atualizar é só na tela inicial, no card
+// de nova versão (sem duplicar a função aqui). Entrada escalonada
+// suave, ícones desenhados com Views.
 import * as ImagePicker from 'expo-image-picker';
 import * as FileSystem from 'expo-file-system/legacy';
 import React, { useEffect, useMemo, useState } from 'react';
 import {
-  ActivityIndicator, Animated, Dimensions, Easing, Image, Pressable,
+  Animated, Dimensions, Easing, Image, Pressable,
   ScrollView, StyleSheet, Text, View,
 } from 'react-native';
 import {
-  ArrowIcon, CheckIcon, CircleArrow, Logo, PressScale, UpdateDot,
+  ArrowIcon, CheckIcon, CircleArrow, Logo, PressScale,
   animateLayout, isReducedMotion,
 } from './components';
-import {
-  cancelDownload, installDownload, openInstallPermission, startDownload,
-  useDownloads,
-} from './downloads';
 import { showInfo } from './dialog';
 import { nativeAvailable } from './installed';
 import {
-  BG_PRESETS, THEMES, UPDATE_GOLD, UPDATE_GOLD_INK, UPDATE_GOLD_SOFT,
+  BG_PRESETS, THEMES, UPDATE_GOLD,
   autoTheme, themeDef, useTheme,
   type FxKind, type Palette, type ThemeId,
 } from './theme';
-import type { CatalogApp } from './types';
-import { fmtDate, fmtMB, parseReleaseNotes } from './utils';
 
 /* ---------- entrada escalonada suave ---------- */
 
@@ -213,12 +207,8 @@ export function SunMoonToggle({ surface }: { surface?: string }) {
   );
 }
 
-/** Engrenagem pequena e discreta, desenhada com Views. Com versão
- *  nova da i3-Store, ganha a bolinha-guia dourada no canto. */
-export function GearButton({ onPress, showDot }: {
-  onPress: () => void;
-  showDot?: boolean;
-}) {
+/** Engrenagem pequena e discreta, desenhada com Views. */
+export function GearButton({ onPress }: { onPress: () => void }) {
   const { C } = useTheme();
   const size = 20;
   return (
@@ -226,18 +216,11 @@ export function GearButton({ onPress, showDot }: {
       onPress={onPress}
       hitSlop={4}
       accessibilityRole="button"
-      accessibilityLabel={
-        showDot ? 'Configurações — versão nova da i3-Store disponível' : 'Configurações'
-      }
+      accessibilityLabel="Configurações"
       style={{
         width: 40, height: 40, alignItems: 'center', justifyContent: 'center',
       }}
     >
-      {showDot ? (
-        <View style={{ position: 'absolute', top: 3, right: 3, zIndex: 1 }}>
-          <UpdateDot size={12} />
-        </View>
-      ) : null}
       <View style={{
         width: size, height: size, alignItems: 'center', justifyContent: 'center',
       }}>
@@ -338,17 +321,14 @@ const FX_LABEL: Record<FxKind, string> = {
 /* ---------- página Configurações ---------- */
 
 export function SettingsScreen({
-  onBack, onOpenPersonalization, onOpenAppInfo, hasStoreUpdate,
-  installedVersion,
+  onBack, onOpenPersonalization, onOpenAppInfo, installedVersion,
 }: {
   onBack: () => void;
   onOpenPersonalization: () => void;
   onOpenAppInfo: () => void;
-  /** Versão nova da própria i3-Store: bolinha-guia no card. */
-  hasStoreUpdate: boolean;
   installedVersion: string;
 }) {
-  const { C, isDark } = useTheme();
+  const { C } = useTheme();
   const styles = useMemo(() => makeStyles(C), [C]);
   return (
     <ScrollView
@@ -375,38 +355,19 @@ export function SettingsScreen({
           <CircleArrow />
         </PressScale>
       </Enter>
-      {/* Informações do app: a própria i3-Store, com atualizar quando
-          houver versão nova (bolinha-guia dourada no canto). */}
+      {/* Informações do app: só os dados da própria i3-Store.
+          Atualizar é na tela inicial, sem duplicar aqui. */}
       <Enter index={2}>
         <PressScale
           style={[styles.settingsCard, { marginTop: 14 }]}
           onPress={onOpenAppInfo}
-          accessibilityLabel={
-            hasStoreUpdate
-              ? 'Informações do app — versão nova da i3-Store disponível'
-              : 'Informações do app'
-          }
+          accessibilityLabel="Informações do app"
         >
-          {hasStoreUpdate ? (
-            <View style={styles.cardDot}>
-              <UpdateDot size={14} />
-            </View>
-          ) : null}
           <InfoIcon size={52} />
           <View style={{ flex: 1 }}>
             <Text style={styles.cardTitle}>Informações do app</Text>
-            <Text
-              style={[
-                styles.cardSub,
-                hasStoreUpdate && {
-                  color: isDark ? UPDATE_GOLD : '#8a5a00',
-                  fontWeight: '700',
-                },
-              ]}
-            >
-              {hasStoreUpdate
-                ? 'Versão nova disponível'
-                : `i3-Store · versão ${installedVersion}`}
+            <Text style={styles.cardSub}>
+              {`i3-Store · versão ${installedVersion}`}
             </Text>
           </View>
           <CircleArrow />
@@ -515,50 +476,57 @@ function FacebookBadge({ size = 48 }: { size?: number }) {
 /* ---------- página Informações do app ---------- */
 
 /**
- * Informações da própria i3-Store (nome, versão instalada real,
- * desenvolvedor) + atualizar quando houver versão nova, reusando o
- * fluxo existente: download com progresso real (bytes), login para
- * baixar (1 contado por conta) e instalação com a confirmação do
- * Android — nada instala em silêncio. Sem versão nova, estado honesto
- * de atualizado; sem catálogo, diz que não conseguiu conferir.
- * O destaque de atualizar é na mesma cor dourada da bolinha-guia.
+ * Informações da própria i3-Store: nome, desenvolvedor e versão
+ * instalada real. Ao lado do nome, um cardzinho pequeno e simples
+ * dizendo só o estado da versão (na mais recente / versão nova na
+ * tela inicial / não deu para conferir) — sem mecanismo de
+ * atualização aqui: atualizar é só no card de nova versão da tela
+ * inicial, como o Gabriel pediu (nada duplicado).
  */
 export function AppInfoScreen({
-  onBack, storeApp, installedVersion, hasUpdate, catalogKnown,
-  userLogged, onRequireLogin, onRefresh,
+  onBack, installedVersion, hasUpdate, catalogKnown,
 }: {
   onBack: () => void;
-  storeApp: CatalogApp | null;
   installedVersion: string;
   hasUpdate: boolean;
   /** Catálogo respondeu (dá para afirmar "atualizado"). */
   catalogKnown: boolean;
-  userLogged: boolean;
-  /** Baixar exige login: o App abre a folha e retoma o download. */
-  onRequireLogin: (app: CatalogApp) => void;
-  onRefresh: () => void;
 }) {
   const { C, isDark } = useTheme();
   const styles = useMemo(() => makeStyles(C), [C]);
-  const downloads = useDownloads();
-  const dl = storeApp ? downloads[storeApp.id] : undefined;
-  const stage = dl?.stage;
-  const pct =
-    dl?.total && dl.total > 0
-      ? Math.min(100, Math.floor((dl.written / dl.total) * 100))
-      : null;
   const goldInk = isDark ? UPDATE_GOLD : '#8a5a00';
-  const noteBullets = hasUpdate
-    ? parseReleaseNotes(storeApp?.releaseNotes)
-        .filter((b) => b.type === 'bullet')
-        .slice(0, 4)
-    : [];
-
-  const startUpdate = () => {
-    if (!storeApp) return;
-    if (!userLogged) return onRequireLogin(storeApp);
-    void startDownload(storeApp);
-  };
+  // Cardzinho de versão entrando com um pop suave (escala + fade),
+  // um instante depois do card principal — nada aparecendo duro.
+  const chipAnim = useState(() => new Animated.Value(0))[0];
+  useEffect(() => {
+    Animated.spring(chipAnim, {
+      toValue: 1,
+      delay: isReducedMotion() ? 0 : 260,
+      speed: 26,
+      bounciness: 7,
+      useNativeDriver: true,
+    }).start();
+  }, [chipAnim]);
+  const chip = hasUpdate
+    ? {
+        text: 'Versão nova na tela inicial',
+        color: goldInk,
+        bg: isDark ? 'rgba(247,181,0,0.16)' : 'rgba(217,154,6,0.14)',
+        border: UPDATE_GOLD,
+      }
+    : catalogKnown
+      ? {
+          text: 'Versão mais recente',
+          color: C.dgreen,
+          bg: C.greenSoft,
+          border: C.green,
+        }
+      : {
+          text: 'Não consegui conferir',
+          color: C.mut,
+          bg: C.creamCard,
+          border: C.lineL,
+        };
 
   return (
     <ScrollView
@@ -573,17 +541,33 @@ export function AppInfoScreen({
       <Enter index={1}>
         <View style={styles.appInfoCard}>
           <View style={styles.appInfoHead}>
-            <View>
-              <Logo size={64} />
+            <Logo size={64} />
+            <Text style={styles.appInfoName}>i3-Store</Text>
+            <Animated.View
+              style={[
+                styles.versionChip,
+                {
+                  backgroundColor: chip.bg,
+                  borderColor: chip.border,
+                  opacity: chipAnim,
+                  transform: [{
+                    scale: chipAnim.interpolate({
+                      inputRange: [0, 1], outputRange: [0.82, 1],
+                    }),
+                  }],
+                },
+              ]}
+              accessibilityLabel={chip.text}
+            >
               {hasUpdate ? (
-                <View style={styles.logoDot}>
-                  <UpdateDot size={14} />
-                </View>
+                <View style={[styles.versionChipDot, { backgroundColor: UPDATE_GOLD }]} />
+              ) : catalogKnown ? (
+                <CheckIcon color={chip.color} size={13} />
               ) : null}
-            </View>
-            <View style={{ flex: 1 }}>
-              <Text style={styles.appInfoName}>i3-Store</Text>
-            </View>
+              <Text style={[styles.versionChipTxt, { color: chip.color }]}>
+                {chip.text}
+              </Text>
+            </Animated.View>
           </View>
           {/* Versão e desenvolvedor dentro do card do nome, como
               subcard — sem o bloco separado de antes. */}
@@ -606,138 +590,12 @@ export function AppInfoScreen({
         </View>
       </Enter>
 
-      <Enter index={2}>
-        {hasUpdate && storeApp ? (
-          <View style={{ marginTop: 22 }}>
-            <View style={styles.updateBox}>
-              <Text style={[styles.updateBoxTitle, { color: goldInk }]}>
-                Versão nova da i3-Store disponível
-              </Text>
-              <Text style={styles.updateBoxTxt}>
-                Versão {storeApp.version}
-                {storeApp.sizeBytes ? ` · ${fmtMB(storeApp.sizeBytes)}` : ''}
-                {storeApp.releasedAt ? ` · ${fmtDate(storeApp.releasedAt)}` : ''}
-                {'\n'}Baixe e instale por aqui — sua conta e seus dados
-                ficam como estão.
-              </Text>
-              {noteBullets.map((b, i) => (
-                <View key={i} style={styles.noteRow}>
-                  <View style={styles.noteDot} />
-                  <Text style={styles.updateNoteTxt}>{b.text}</Text>
-                </View>
-              ))}
-              {stage === 'downloading' || stage === 'ready' || stage === 'installing' ? (
-                <>
-                  <View style={styles.progressRow}>
-                    <Text style={styles.progressLabel}>
-                      {stage === 'downloading'
-                        ? `Baixando… ${fmtMB(dl?.written)} de ${fmtMB(dl?.total)}`
-                        : 'Download concluído, pronto para instalar'}
-                    </Text>
-                    <Text style={[styles.progressPct, { color: goldInk }]}>
-                      {pct !== null ? `${pct}%` : '…'}
-                    </Text>
-                  </View>
-                  <View style={styles.barTrack}>
-                    <View style={[styles.barFill, { width: `${pct ?? 0}%` }]} />
-                  </View>
-                </>
-              ) : null}
-              {dl?.error ? <Text style={styles.updateError}>{dl.error}</Text> : null}
-              {stage === 'cancelled' ? (
-                <Text style={styles.updateBoxTxt}>
-                  Download cancelado. Nada foi instalado.
-                </Text>
-              ) : null}
-              {stage === 'ready' ? (
-                <Text style={styles.updateBoxTxt}>
-                  Ao instalar, o Android fecha a i3-Store para atualizar e
-                  pede sua confirmação. Depois é só abrir a nova versão.
-                </Text>
-              ) : null}
-            </View>
-
-            {stage === 'downloading' ? (
-              <PressScale
-                style={[styles.btnOutline, { marginTop: 16 }]}
-                onPress={() => void cancelDownload(storeApp.id)}
-              >
-                <Text style={styles.btnOutlineTxt}>Cancelar</Text>
-              </PressScale>
-            ) : stage === 'ready' || stage === 'installing' ? (
-              <PressScale
-                style={[
-                  styles.btnGold, { marginTop: 16 },
-                  stage === 'installing' && { opacity: 0.65 },
-                ]}
-                onPress={() =>
-                  void installDownload(storeApp).then((ok) => {
-                    if (ok) onRefresh();
-                  })
-                }
-                disabled={stage === 'installing'}
-                accessibilityLabel="Instalar a nova versão da i3-Store"
-              >
-                {stage === 'installing' ? (
-                  <ActivityIndicator color={UPDATE_GOLD_INK} />
-                ) : (
-                  <Text style={styles.btnGoldTxt}>Instalar</Text>
-                )}
-              </PressScale>
-            ) : (
-              <PressScale
-                style={[styles.btnGold, { marginTop: 16 }]}
-                onPress={startUpdate}
-                accessibilityLabel="Atualizar a i3-Store"
-              >
-                <Text style={styles.btnGoldTxt}>
-                  {stage === 'error' || stage === 'cancelled'
-                    ? 'Baixar de novo'
-                    : 'Atualizar a i3-Store'}
-                </Text>
-              </PressScale>
-            )}
-            {dl?.error && stage === 'ready' ? (
-              <Pressable
-                onPress={() => void openInstallPermission()}
-                style={{ marginTop: 14 }}
-              >
-                <Text style={[styles.updateLink, { color: goldInk }]}>
-                  Permitir a i3-Store instalar aplicativos
-                </Text>
-              </Pressable>
-            ) : null}
-          </View>
-        ) : (
-          <View style={styles.upToDateBox}>
-            <View style={styles.upToDateMark}>
-              <CheckIcon color={C.onAccent} size={18} />
-            </View>
-            <Text style={styles.upToDateTitle}>
-              {catalogKnown
-                ? 'Você está na versão mais recente'
-                : 'Não consegui conferir agora'}
-            </Text>
-            <Text style={styles.cardSub}>
-              {catalogKnown
-                ? `A i3-Store ${installedVersion} é a versão mais nova publicada. ` +
-                  'Quando sair outra, a bolinha dourada guia você até aqui.'
-                : 'Sem o catálogo não dá para saber se há versão nova ' +
-                  '(sem conexão?). Confira de novo daqui a pouco.'}
-            </Text>
-            <Pressable onPress={onRefresh} hitSlop={8} style={{ marginTop: 14 }}>
-              <Text style={styles.updateLink}>Conferir de novo</Text>
-            </Pressable>
-          </View>
-        )}
-      </Enter>
-
       {!nativeAvailable ? (
-        <Enter index={3}>
+        <Enter index={2}>
           <Text style={styles.nativeNote}>
             Nesta compilação, a detecção de aplicativos instalados está
             indisponível — a loja pode mostrar OBTER para aplicativo já
-            instalado. Atualizar a i3-Store por aqui continua funcionando.
+            instalado.
           </Text>
         </Enter>
       ) : null}
@@ -745,7 +603,7 @@ export function AppInfoScreen({
           "Gabriel no GitHub", com selo verificado e "Em breve" em
           dourado. Ainda sem contas/links: tocar avisa no diálogo
           flutuante do app. */}
-      <Enter index={4}>
+      <Enter index={3}>
         <View style={{ marginTop: 22, gap: 12 }}>
           {(
             [
@@ -1246,14 +1104,19 @@ function makeStyles(C: Palette) {
       backgroundColor: C.white, borderWidth: 1, borderColor: C.lineL,
       borderRadius: 24, padding: 18, position: 'relative',
     },
-    cardDot: { position: 'absolute', top: -7, right: -7, zIndex: 1 },
-    logoDot: { position: 'absolute', top: -5, right: -5, zIndex: 1 },
     appInfoCard: {
       backgroundColor: C.white, borderWidth: 1, borderColor: C.lineL,
       borderRadius: 24, padding: 18,
     },
-    appInfoHead: { flexDirection: 'row', alignItems: 'center', gap: 16 },
+    appInfoHead: { flexDirection: 'row', alignItems: 'center', gap: 14, flexWrap: 'wrap' },
     appInfoName: { fontSize: 24, fontWeight: '800', color: C.ink },
+    versionChip: {
+      flexDirection: 'row', alignItems: 'center', gap: 6,
+      borderWidth: 1, borderRadius: 999,
+      paddingHorizontal: 11, paddingVertical: 6,
+    },
+    versionChipDot: { width: 8, height: 8, borderRadius: 4 },
+    versionChipTxt: { fontSize: 12.5, fontWeight: '800' },
     appInfoSubcard: {
       marginTop: 16, backgroundColor: C.creamCard, borderWidth: 1,
       borderColor: C.lineL, borderRadius: 18, paddingHorizontal: 16,
@@ -1275,57 +1138,6 @@ function makeStyles(C: Palette) {
     infoValue: {
       color: C.ink, fontSize: 15, fontWeight: '600',
       textAlign: 'right', flexShrink: 1,
-    },
-    updateBox: {
-      backgroundColor: UPDATE_GOLD_SOFT, borderWidth: 1.5,
-      borderColor: UPDATE_GOLD, borderRadius: 24, padding: 18,
-    },
-    updateBoxTitle: { fontSize: 18, fontWeight: '800' },
-    updateBoxTxt: { color: C.ink, fontSize: 15, lineHeight: 21, marginTop: 8 },
-    noteRow: { flexDirection: 'row', gap: 10, marginTop: 8 },
-    noteDot: {
-      width: 7, height: 7, borderRadius: 4,
-      backgroundColor: UPDATE_GOLD, marginTop: 7,
-    },
-    updateNoteTxt: { flex: 1, color: C.ink, fontSize: 14.5, lineHeight: 20 },
-    progressRow: {
-      flexDirection: 'row', justifyContent: 'space-between',
-      alignItems: 'flex-end', marginTop: 16,
-    },
-    progressLabel: {
-      fontSize: 14.5, color: C.ink, fontWeight: '600', flex: 1,
-    },
-    progressPct: { fontSize: 24, fontWeight: '800' },
-    barTrack: {
-      height: 14, borderRadius: 7, backgroundColor: C.lineL,
-      overflow: 'hidden', marginTop: 8,
-    },
-    barFill: { height: '100%', borderRadius: 7, backgroundColor: UPDATE_GOLD },
-    updateError: { fontSize: 14, color: C.danger, marginTop: 12, lineHeight: 19 },
-    btnGold: {
-      height: 54, borderRadius: 27, backgroundColor: UPDATE_GOLD,
-      alignItems: 'center', justifyContent: 'center', paddingHorizontal: 20,
-    },
-    btnGoldTxt: { fontSize: 16.5, fontWeight: '800', color: UPDATE_GOLD_INK },
-    btnOutline: {
-      height: 52, borderRadius: 26, borderWidth: 1.5, borderColor: C.mut,
-      alignItems: 'center', justifyContent: 'center',
-    },
-    btnOutlineTxt: { fontSize: 16, fontWeight: '600', color: C.ink },
-    updateLink: {
-      color: C.green, fontWeight: '700', fontSize: 15, textAlign: 'center',
-    },
-    upToDateBox: {
-      alignItems: 'center', backgroundColor: C.white, borderWidth: 1,
-      borderColor: C.lineL, borderRadius: 24, padding: 22, marginTop: 22,
-    },
-    upToDateMark: {
-      width: 52, height: 52, borderRadius: 26, backgroundColor: C.green,
-      alignItems: 'center', justifyContent: 'center',
-    },
-    upToDateTitle: {
-      fontSize: 18, fontWeight: '800', color: C.ink,
-      marginTop: 14, textAlign: 'center',
     },
     nativeNote: {
       color: C.mut, fontSize: 13.5, lineHeight: 19,

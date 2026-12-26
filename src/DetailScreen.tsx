@@ -389,16 +389,8 @@ export function DetailScreen({
     new Set([app.category, meta.chip, 'Grátis'].filter(Boolean) as string[]),
   );
   const noteBlocks = parseReleaseNotes(app.releaseNotes);
-  // Resumo visível fechado: só a PRIMEIRA frase real do texto.
-  // Antes eram duas de três frases — quase o texto inteiro — e o
-  // card de Segurança dos dados parecia nunca fechar (a seta girava
-  // e o texto continuava lá). Se o resumo for o texto todo, não há
-  // resumo: fechado é só o título, igual ao Suporte.
-  const safetyFirst = meta.safety.split('. ')[0];
-  const safetyPreview =
-    meta.safety.includes('. ') && safetyFirst.length < meta.safety.length
-      ? `${safetyFirst}.`
-      : undefined;
+  // Segurança dos dados fechado mostra SÓ título e seta (pedido do
+  // Gabriel): a descrição inteira só aparece com o card aberto.
 
   const infoRows: [string, string][] = [
     ['Versão', app.version ?? '—'],
@@ -656,7 +648,7 @@ export function DetailScreen({
           </View>
         ) : null}
 
-        <Expandable title="Segurança dos dados" preview={safetyPreview}>
+        <Expandable title="Segurança dos dados">
           <Text style={styles.body}>{meta.safety}</Text>
         </Expandable>
 

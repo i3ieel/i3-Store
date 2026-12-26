@@ -14,7 +14,7 @@
         "android.permission.POST_NOTIFICATIONS",
         "android.permission.REQUEST_INSTALL_PACKAGES"
       ],
-      "versionCode": 8
+      "versionCode": 9
     },
     "icon": "./assets/icon.png",
     "ios": {
@@ -55,7 +55,7 @@
     "scheme": "i3store",
     "slug": "i3-store",
     "userInterfaceStyle": "automatic",
-    "version": "1.0.7",
+    "version": "1.0.8",
     "extra": {
       "eas": {
         "projectId": "790625b9-9145-400f-88d3-0a5ddec1bc73"
