@@ -24,11 +24,28 @@ export function fmtDateTime(iso: string | null | undefined): string {
 
 /** Compara versões "1.5.0" x "1.10.2". Retorna >0 se a > b. */
 export function cmpVersion(a: string, b: string): number {
-  const pa = a.replace(/^v/i, '').split(/[.\-+]/).map((x) => parseInt(x, 10) || 0);
-  const pb = b.replace(/^v/i, '').split(/[.\-+]/).map((x) => parseInt(x, 10) || 0);
-  const n = Math.max(pa.length, pb.length);
+  // Com sufixo beta: 0.1.0-beta.2 > 0.1.0-beta.1 e a estável
+  // 0.1.0 > 0.1.0-beta.9 (estável vence o beta do mesmo número).
+  const parse = (v: string) => {
+    const [core, pre] = v.replace(/^v/i, '').split('-', 2);
+    return {
+      core: core.split('.').map((x) => parseInt(x, 10) || 0),
+      pre: pre ? pre.split('.').map((x) => parseInt(x, 10) || 0) : null,
+    };
+  };
+  const pa = parse(a);
+  const pb = parse(b);
+  const n = Math.max(pa.core.length, pb.core.length);
   for (let i = 0; i < n; i++) {
-    const d = (pa[i] ?? 0) - (pb[i] ?? 0);
+    const d = (pa.core[i] ?? 0) - (pb.core[i] ?? 0);
+    if (d !== 0) return d;
+  }
+  if (!pa.pre && pb.pre) return 1;
+  if (pa.pre && !pb.pre) return -1;
+  if (!pa.pre || !pb.pre) return 0;
+  const m = Math.max(pa.pre.length, pb.pre.length);
+  for (let i = 0; i < m; i++) {
+    const d = (pa.pre[i] ?? 0) - (pb.pre[i] ?? 0);
     if (d !== 0) return d;
   }
   return 0;

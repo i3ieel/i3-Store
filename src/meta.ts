@@ -50,10 +50,15 @@ export const META: Record<string, AppMeta> = {
   },
   'lista-de-compras': {
     tagline: 'Listas com preço, quantidade e total automático.',
-    about: 'Futuro aplicativo: listas de compras com leitura de etiqueta e código de barras.',
-    safety: 'Ainda em preparação.',
+    about:
+      'Listas de compras com preço, quantidade e total automático, leitura de etiqueta da prateleira e código de barras. Finalizar compra guarda o histórico com data e hora. Login com Google guarda seus dados na nuvem, grátis. Versão beta, em teste: pode ter falhas, e sua avaliação ajuda a corrigir.',
+    safety:
+      'Login oficial com Google (Firebase). Suas listas ficam na sua conta e só você acessa. A foto da etiqueta é lida na hora e descartada, sem ir para a galeria. O aplicativo não vende nem compartilha seus dados.',
+    icon: require('../assets/apps/lista-de-compras-icon.png'),
+    chip: 'BETA',
     iconBg: '#b45309',
     iconLabel: '✓',
+    // Sem capturas dele ainda: nenhuma tela inventada.
     screenshots: [],
   },
   'site-de-ofertas': {

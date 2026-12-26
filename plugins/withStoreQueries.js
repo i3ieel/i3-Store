@@ -10,6 +10,7 @@ const { withAndroidManifest } = require('expo/config-plugins');
 const PACKAGES = [
   'com.gabriel.minhasescala',
   'com.gabriel.i3store',
+  'com.gabriel.listadecompras',
   // futuros aplicativos do catálogo entram aqui quando ganharem pacote
 ];
 

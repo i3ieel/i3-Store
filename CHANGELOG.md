@@ -1,5 +1,11 @@
 # Novidades da i3-Store
 
+## 1.0.10
+
+## Adicionado
+
+- A Lista de Compras entrou na loja como BETA: ícone de verdade, selo BETA na lista e na página do aplicativo, botão OBTER/ATUALIZAR/ABRIR com detecção de instalado e avaliações começando do zero. A versão, o tamanho, a data e as novidades vêm da release beta publicada no GitHub, do mesmo jeito dos outros aplicativos — e quando sair beta nova, a loja avisa e o botão vira ATUALIZAR.
+
 ## 1.0.9
 
 ## Melhorado

@@ -35,7 +35,7 @@ async function req(path: string, init: RequestInit = {}): Promise<any> {
 const SKELETON: CatalogApp[] = [
   { id: 'minha-escala', name: 'Minha Escala', category: 'Produtividade', packageName: 'com.gabriel.minhasescala', repo: 'i3ieel/minha-escala', soon: false, featured: true, available: false, version: null, releasedAt: null, sizeBytes: null, releaseName: null, releaseNotes: null, apkName: null, apkUrl: null, downloadPath: null },
   { id: 'i3-store', name: 'i3-Store', category: 'Loja de aplicativos', packageName: 'com.gabriel.i3store', repo: 'i3ieel/i3-store', soon: false, featured: false, available: false, version: null, releasedAt: null, sizeBytes: null, releaseName: null, releaseNotes: null, apkName: null, apkUrl: null, downloadPath: null },
-  { id: 'lista-de-compras', name: 'Lista de Compras', category: 'Utilidades', packageName: null, repo: null, soon: true, featured: false, available: false, version: null, releasedAt: null, sizeBytes: null, releaseName: null, releaseNotes: null, apkName: null, apkUrl: null, downloadPath: null },
+  { id: 'lista-de-compras', name: 'Lista de Compras', category: 'Utilidades', packageName: 'com.gabriel.listadecompras', repo: 'i3ieel/lista-de-compras', soon: false, featured: false, beta: true, prerelease: true, available: false, version: null, releasedAt: null, sizeBytes: null, releaseName: null, releaseNotes: null, apkName: null, apkUrl: null, downloadPath: null },
   { id: 'site-de-ofertas', name: 'Site de Ofertas', category: 'Compras', packageName: null, repo: null, soon: true, featured: false, available: false, version: null, releasedAt: null, sizeBytes: null, releaseName: null, releaseNotes: null, apkName: null, apkUrl: null, downloadPath: null },
 ];
 

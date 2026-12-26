@@ -8,6 +8,9 @@ export interface CatalogApp {
   repo: string | null;
   soon: boolean;
   featured: boolean;
+  /** Aplicativo em beta: catálogo aceita prerelease e mostra selo BETA. */
+  beta?: boolean;
+  prerelease?: boolean;
   available: boolean;
   version: string | null;
   releasedAt: string | null;

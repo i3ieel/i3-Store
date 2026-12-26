@@ -829,7 +829,14 @@ function StoreApp() {
       <PressScale key={app.id} style={styles.card} onPress={() => openDetail(app.id)}>
         <AppIcon app={app} size={60} />
         <View style={{ flex: 1 }}>
-          <Text style={styles.rowName}>{app.name}</Text>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+            <Text style={styles.rowName}>{app.name}</Text>
+            {app.beta ? (
+              <View style={styles.soonBadge}>
+                <Text style={styles.soonBadgeTxt}>BETA</Text>
+              </View>
+            ) : null}
+          </View>
           <Text style={styles.rowSub}>
             {app.soon
               ? `${app.category} · Futuro aplicativo`

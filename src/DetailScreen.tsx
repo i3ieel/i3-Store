@@ -448,7 +448,7 @@ export function DetailScreen({
             <Text style={styles.name}>{app.name}</Text>
             <Text style={styles.dev}>Gabriel</Text>
             <Text style={styles.sub}>
-              {app.category} · Grátis{app.soon ? ' · Em breve' : ''}
+              {app.category} · Grátis{app.soon ? ' · Em breve' : app.beta ? ' · BETA' : ''}
             </Text>
           </View>
         </View>
