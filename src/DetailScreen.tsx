@@ -134,7 +134,7 @@ export function DetailScreen({
 }) {
   const { C, isDark } = useTheme();
   const styles = useMemo(() => makeStyles(C, isDark), [C, isDark]);
-  const meta = metaOf(app.id);
+  const meta = metaOf(app);
   const [stats, setStats] = useState<AppStats | null>(null);
   const [statsError, setStatsError] = useState(false);
   const [gallery, setGallery] = useState<number | null>(null);
@@ -683,7 +683,7 @@ export function DetailScreen({
             >
               {others.map((a) => {
                 const st = recState(a);
-                const tagline = metaOf(a.id).tagline;
+                const tagline = metaOf(a).tagline;
                 const card = (
                   <>
                     <View style={styles.recHead}>

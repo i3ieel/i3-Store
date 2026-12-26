@@ -28,8 +28,19 @@ jobs:
       - name: Regenerate Android project
         run: |
           npx expo prebuild --platform android --clean --no-install
-          grep -A4 "<queries>" android/app/src/main/AndroidManifest.xml
+          grep -A8 "<queries>" android/app/src/main/AndroidManifest.xml
           grep "REQUEST_INSTALL_PACKAGES" android/app/src/main/AndroidManifest.xml
+          # Trava dos aplicativos futuros: <queries> genérico
+          # MAIN/LAUNCHER (detecta/abre qualquer aplicativo
+          # inicializável do catálogo, inclusive futuro) e NUNCA
+          # QUERY_ALL_PACKAGES (permissão ampla demais).
+          grep -q "android.intent.action.MAIN" android/app/src/main/AndroidManifest.xml
+          grep -q "android.intent.category.LAUNCHER" android/app/src/main/AndroidManifest.xml
+          if grep -q "QUERY_ALL_PACKAGES" android/app/src/main/AndroidManifest.xml; then
+            echo "::error::QUERY_ALL_PACKAGES no manifesto — permissão ampla demais."
+            exit 1
+          fi
+          echo "queries MAIN/LAUNCHER presente, sem QUERY_ALL_PACKAGES"
       # Trava da detecção de instalados: a v1.0.4 saiu sem a classe
       # InstalledApps no APK (módulo local fora do autolinking) e a
       # loja mostrava OBTER para aplicativo já instalado. Se o módulo
@@ -95,6 +106,20 @@ jobs:
             exit 1
           fi
           echo "InstalledApps presente no APK"
+      # Prova no APK pronto: o manifesto compilado declara o
+      # <queries> genérico MAIN/LAUNCHER e não pede QUERY_ALL_PACKAGES.
+      - name: Verify generic queries inside APK manifest
+        run: |
+          AAPT=$(ls "$ANDROID_HOME"/build-tools/*/aapt2 | sort -V | tail -1)
+          "$AAPT" dump xmltree i3-Store.apk --file AndroidManifest.xml > "$RUNNER_TEMP/manifest.txt"
+          grep -A6 -i "queries" "$RUNNER_TEMP/manifest.txt" || true
+          grep -q "android.intent.action.MAIN" "$RUNNER_TEMP/manifest.txt"
+          grep -q "android.intent.category.LAUNCHER" "$RUNNER_TEMP/manifest.txt"
+          if grep -q "QUERY_ALL_PACKAGES" "$RUNNER_TEMP/manifest.txt"; then
+            echo "::error::QUERY_ALL_PACKAGES dentro do APK."
+            exit 1
+          fi
+          echo "manifesto do APK: queries MAIN/LAUNCHER, sem QUERY_ALL_PACKAGES"
       - name: Remove keystore
         if: always()
         run: rm -f "$RUNNER_TEMP/keystore.p12"

@@ -28,7 +28,7 @@
     "typecheck": "tsc --noEmit",
     "web": "expo start --web"
   },
-  "version": "1.0.9",
+  "version": "1.0.11",
   "expo": {
     "autolinking": {
       "nativeModulesDir": "./modules",

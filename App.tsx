@@ -606,7 +606,7 @@ function StoreApp() {
     const q = norm(query);
     if (!q) return apps;
     return apps.filter((a) => {
-      const meta = metaOf(a.id);
+      const meta = metaOf(a);
       return (
         norm(a.name).includes(q) ||
         norm(a.category).includes(q) ||
@@ -964,7 +964,7 @@ function StoreApp() {
                       <AppIcon app={featured} size={84} />
                       <View style={{ flex: 1 }}>
                         <Text style={styles.featuredName}>{featured.name}</Text>
-                        <Text style={styles.rowSub}>{metaOf(featured.id).tagline}</Text>
+                        <Text style={styles.rowSub}>{metaOf(featured).tagline}</Text>
                       </View>
                     </Pressable>
                     <View style={styles.featuredFoot}>

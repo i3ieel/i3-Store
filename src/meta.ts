@@ -1,6 +1,14 @@
-// Textos e imagens locais de apresentação. Versão, data, tamanho e
-// novidades NÃO ficam aqui: vêm do /api/catalog (release do GitHub).
+// Apresentação dos aplicativos. A fonte principal é o servidor
+// (/api/catalog traz iconUrl/tagline/about/safety/chip/capturas), para
+// aplicativo futuro entrar na loja só pelo catálogo, sem compilar a
+// loja de novo. O mapa local abaixo é só reserva honesta offline para
+// os aplicativos já conhecidos (catálogo antigo em cache, primeira
+// abertura sem internet); aplicativo novo sem dados do servidor ganha
+// iniciais do nome, nunca texto inventado. Versão, data, tamanho e
+// novidades vêm do catálogo (release do GitHub), como sempre.
 import type { ImageSourcePropType } from 'react-native';
+import { STORE_BASE } from './api';
+import type { CatalogApp } from './types';
 
 export interface AppMeta {
   tagline: string;
@@ -71,12 +79,32 @@ export const META: Record<string, AppMeta> = {
   },
 };
 
-export const metaOf = (id: string): AppMeta =>
-  META[id] ?? {
-    tagline: '',
-    about: '',
-    safety: '',
-    iconBg: '#063d2e',
-    iconLabel: '?',
-    screenshots: [],
+const absolute = (url: string): string =>
+  url.startsWith('http') ? url : `${STORE_BASE}${url.startsWith('/') ? '' : '/'}${url}`;
+
+const initialsOf = (name: string): string =>
+  name
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((w) => w[0]!.toUpperCase())
+    .join('') || '?';
+
+/** Apresentação de um aplicativo do catálogo: servidor primeiro,
+ *  reserva local conhecida depois, iniciais honestas por último. */
+export const metaOf = (app: CatalogApp): AppMeta => {
+  const local = META[app.id];
+  const shots = (app.screenshots ?? []).filter(Boolean);
+  return {
+    tagline: app.tagline || local?.tagline || '',
+    about: app.about || local?.about || '',
+    safety: app.safety || local?.safety || '',
+    icon: app.iconUrl ? { uri: absolute(app.iconUrl) } : local?.icon,
+    chip: app.chip || local?.chip || (app.beta ? 'BETA' : undefined),
+    iconBg: app.iconBg || local?.iconBg || '#063d2e',
+    iconLabel: app.iconLabel || local?.iconLabel || initialsOf(app.name),
+    screenshots: shots.length
+      ? shots.map((u) => ({ uri: absolute(u) }))
+      : local?.screenshots ?? [],
   };
+};

@@ -1,5 +1,11 @@
 # Novidades da i3-Store
 
+## 1.0.11
+
+## Melhorado
+
+- Aplicativo novo na loja sem atualizar a loja: a i3-Store agora enxerga qualquer aplicativo inicializável instalado no celular (não só os declarados um a um) e busca ícone, textos e capturas de cada aplicativo no catálogo do servidor. Quando entrar um aplicativo novo do Gabriel, ele já aparece na lista com ícone de verdade e botão OBTER/ATUALIZAR/ABRIR funcionando, sem precisar de uma versão nova da loja para cada lançamento.
+
 ## 1.0.10
 
 ## Adicionado

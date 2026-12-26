@@ -11,8 +11,10 @@ import expo.modules.kotlin.modules.ModuleDefinition
  *
  * Usa PackageManager.getPackageInfo (versão instalada) e
  * getLaunchIntentForPackage (abrir o aplicativo). Para o Android deixar a
- * loja enxergar os pacotes do catálogo, o manifesto declara <queries>
- * (ver plugins/withStoreQueries.js).
+ * loja enxergar os aplicativos do catálogo — inclusive futuros, ainda
+ * não declarados em lugar nenhum — o manifesto declara <queries> com a
+ * assinatura de intent MAIN/LAUNCHER (ver plugins/withStoreQueries.js):
+ * todo aplicativo inicializável fica visível, sem QUERY_ALL_PACKAGES.
  */
 class InstalledAppsModule : Module() {
   override fun definition() = ModuleDefinition {

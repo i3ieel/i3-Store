@@ -408,11 +408,15 @@ export function Logo({ size = 52 }: { size?: number }) {
 }
 
 export function AppIcon({ app, size = 64 }: { app: CatalogApp; size?: number }) {
-  const meta = metaOf(app.id);
-  if (meta.icon) {
+  const meta = metaOf(app);
+  // Ícone vem do servidor (catálogo); se a rede falhar, cai para as
+  // iniciais honestas em vez de quadrado vazio.
+  const [iconFailed, setIconFailed] = useState(false);
+  if (meta.icon && !iconFailed) {
     return (
       <Image
         source={meta.icon}
+        onError={() => setIconFailed(true)}
         style={{ width: size, height: size, borderRadius: size * 0.24, backgroundColor: meta.iconBg }}
       />
     );

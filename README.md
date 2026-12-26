@@ -18,8 +18,16 @@ e mesmas avaliações/comentários da loja no site
   `package.json` próprio e autolinking explícito em
   `package.json > expo.autolinking`) lê a versão instalada e abre o
   aplicativo — mesmo baixado fora da loja. O config plugin
-  `plugins/withStoreQueries.js` declara os `<queries>` dos pacotes do
-  catálogo e a permissão `REQUEST_INSTALL_PACKAGES` no manifesto.
+  `plugins/withStoreQueries.js` declara `<queries>` com a assinatura
+  de intent MAIN/LAUNCHER no manifesto: qualquer aplicativo
+  inicializável fica visível para a loja, inclusive um futuro ainda
+  não declarado em lugar nenhum, sem `QUERY_ALL_PACKAGES` (ampla
+  demais). Ícone, textos e capturas de cada aplicativo vêm do
+  catálogo do servidor (`iconUrl`/`tagline`/`about`/`safety`/`chip`/
+  `screenshots`); `src/meta.ts` local é só reserva offline dos já
+  conhecidos. Aplicativo novo entra só pelo catálogo do servidor
+  (`CATALOG_APPS` no Worker), sem compilar a loja. Limite: aplicativo
+  sem tela inicial (sem MAIN/LAUNCHER) não é detectado/aberto.
   Botão vira **OBTER** (não instalado), **ATUALIZAR** (versão nova no
   catálogo) ou **ABRIR** (atualizado). A compilação no GitHub Actions
   para se o módulo não resolver no autolinking ou se a classe

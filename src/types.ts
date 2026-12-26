@@ -20,6 +20,18 @@ export interface CatalogApp {
   apkName: string | null;
   apkUrl: string | null;
   downloadPath: string | null;
+  // Apresentação vinda do servidor (catálogo): aplicativo futuro entra
+  // com ícone/textos/capturas sem nova versão da loja. Campos ausentes
+  // em catálogo antigo/cache: a loja cai para o texto local conhecido
+  // ou para iniciais honestas, nunca inventa.
+  iconUrl?: string | null;
+  tagline?: string | null;
+  about?: string | null;
+  safety?: string | null;
+  chip?: string | null;
+  iconBg?: string | null;
+  iconLabel?: string | null;
+  screenshots?: string[];
 }
 
 export interface Catalog {
