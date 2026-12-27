@@ -11,10 +11,10 @@ export const CURRENT_VERSION: string = appJson.expo.version;
 const SEEN_KEY = 'i3store-whatsnew-seen-version';
 
 /** Notas embutidas da versão atual (mesmo texto da release). */
-export const BUNDLED_NOTES = `## Melhorado
+export const BUNDLED_NOTES = `## Adicionado
 
-- A i3-Store não aparece mais na lista de aplicativos da tela inicial (nem na busca): ela já está baixada e instalada no celular, então não fazia sentido listar a própria loja. Quando sair versão nova da loja, o card de nova versão continua aparecendo na tela inicial do mesmo jeito, com a bolinha dourada guiando.
-- Em Seus aplicativos, na Conta, saiu a informação de quantos aplicativos estão instalados. O card mostra só o título, os ícones e a setinha; tocando, ele expande igual a antes.`
+- Galeria com vídeo: a página de um aplicativo pode mostrar um vídeo de apresentação na galeria, com capa e botão de play. Tocando, o vídeo abre em tela cheia, reproduz e pausa no toque e tem botão de tela cheia; ao deslizar para outra imagem ou fechar, ele pausa sozinho. As galerias de fotos dos outros aplicativos continuam iguais.
+- O SALTO ZERO entra na loja como BETA: jogo de arena 2D com ícone de verdade, selo BETA na lista, na busca e na página do aplicativo, vídeo e capturas na galeria, botão OBTER/ATUALIZAR/ABRIR com detecção de instalado e avaliações começando do zero. Versão, tamanho, data e novidades vêm da release beta publicada no GitHub, como nos outros aplicativos — e quando sair beta nova, a loja avisa e o botão vira ATUALIZAR.`
 
 /**
  * true quando esta versão ainda não foi "vista" neste aparelho.

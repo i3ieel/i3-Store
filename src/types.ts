@@ -1,5 +1,15 @@
 // Contrato do /api/catalog (servidor da loja busca a release latest do
 // GitHub; versão/data/tamanho/notas/APK nunca são texto fixo no app).
+/** Item da galeria do catálogo: imagem ou vídeo com poster. */
+export interface CatalogMedia {
+  type: 'image' | 'video';
+  src: string;
+  poster?: string | null;
+  caption?: string;
+  /** Largura/altura (ex.: 1.778 = 16:9); ausente = retrato padrão. */
+  aspect?: number | null;
+}
+
 export interface CatalogApp {
   id: string;
   name: string;
@@ -32,6 +42,11 @@ export interface CatalogApp {
   iconBg?: string | null;
   iconLabel?: string | null;
   screenshots?: string[];
+  /** Galeria completa (imagem + vídeo); screenshots é o subconjunto
+   *  de imagens para compatibilidade com catálogos/lojas antigas. */
+  media?: CatalogMedia[];
+  tags?: string[];
+  categoryDetail?: string | null;
 }
 
 export interface Catalog {

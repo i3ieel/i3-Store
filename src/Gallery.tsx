@@ -1,13 +1,18 @@
-// Galeria de capturas em tela cheia: abre com fade + leve escala, fecha
-// suave, deslizar entre imagens, pinçar para ampliar e duplo toque para
-// alternar o zoom.
+// Galeria em tela cheia: abre com fade + leve escala, fecha suave,
+// deslizar entre itens. Imagem: pinçar para ampliar e duplo toque
+// para alternar o zoom. Vídeo (ex.: SALTO ZERO): poster até tocar,
+// reproduz/pausa no toque e no botão, tela cheia pelo player, pausa
+// sozinho ao deslizar para outro item ou fechar a galeria.
+import { useEvent } from 'expo';
+import { VideoView, useVideoPlayer } from 'expo-video';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  Animated, Easing, Image, Modal, ScrollView, StyleSheet, Text, View,
+  Animated, Easing, Image, Modal, Pressable, ScrollView, StyleSheet, Text, View,
   useWindowDimensions,
   type ImageSourcePropType, type NativeSyntheticEvent, type NativeScrollEvent,
 } from 'react-native';
 import { CloseIcon, PressScale, isReducedMotion } from './components';
+import type { GalleryMedia } from './meta';
 
 function ZoomPage({
   source, width, height,
@@ -59,16 +64,123 @@ function ZoomPage({
   );
 }
 
-export function Gallery({
-  images, index, onClose,
+function VideoPage({
+  item, width, height, active,
 }: {
-  images: ImageSourcePropType[];
+  item: GalleryMedia;
+  width: number;
+  height: number;
+  /** Slide atual e galeria aberta: só então o vídeo pode tocar. */
+  active: boolean;
+}) {
+  const player = useVideoPlayer(item.videoUri ?? null, (p) => {
+    p.loop = false;
+  });
+  const { isPlaying } = useEvent(player, 'playingChange', {
+    isPlaying: player.playing,
+  });
+  const { status } = useEvent(player, 'statusChange', { status: player.status });
+  const viewRef = useRef<VideoView>(null);
+  const failed = status === 'error';
+  // Altura do quadro pelo aspecto do vídeo (16:9 na largura da tela).
+  const videoH = Math.min(height * 0.72, width / (item.aspect || 1.778));
+
+  // Entrou no slide (toque direto no vídeo ou deslize até ele): toca.
+  // Saiu do slide ou fechou a galeria: pausa na hora.
+  useEffect(() => {
+    if (active && !failed) player.play();
+    else player.pause();
+  }, [active, failed, player]);
+
+  const toggle = useCallback(() => {
+    if (failed) return;
+    if (player.playing) player.pause();
+    else player.play();
+  }, [failed, player]);
+
+  return (
+    <View style={{ width, height, alignItems: 'center', justifyContent: 'center' }}>
+      <Pressable
+        onPress={toggle}
+        accessibilityRole="button"
+        accessibilityLabel={
+          failed
+            ? 'Vídeo indisponível'
+            : isPlaying
+              ? `Pausar vídeo: ${item.caption}`
+              : `Reproduzir vídeo: ${item.caption}`
+        }
+        style={{ width, height: videoH }}
+      >
+        {failed ? (
+          <>
+            <Image
+              source={item.image}
+              resizeMode="cover"
+              style={{ width, height: videoH }}
+            />
+            <View style={styles.videoError}>
+              <Text style={styles.videoErrorTxt}>
+                Não consegui carregar o vídeo agora. Confira a conexão e tente de novo.
+              </Text>
+            </View>
+          </>
+        ) : (
+          <VideoView
+            ref={viewRef}
+            player={player}
+            style={{ width, height: videoH }}
+            contentFit="contain"
+            nativeControls={false}
+            fullscreenOptions={{ enable: true }}
+          />
+        )}
+        {!isPlaying && !failed ? (
+          <View style={styles.playOverlay} pointerEvents="none">
+            <View style={styles.playCircle}>
+              <Text style={styles.playGlyph}>▶</Text>
+            </View>
+          </View>
+        ) : null}
+      </Pressable>
+      {!failed ? (
+        <View style={[styles.videoBar, { width }]}>
+          <PressScale
+            style={styles.videoBtn}
+            onPress={toggle}
+            hitSlop={10}
+            accessibilityLabel={isPlaying ? 'Pausar vídeo' : 'Reproduzir vídeo'}
+          >
+            <Text style={styles.videoBtnTxt}>{isPlaying ? '❚❚' : '▶'}</Text>
+          </PressScale>
+          <Text style={styles.videoCaption} numberOfLines={1}>
+            {item.caption}
+          </Text>
+          <PressScale
+            style={styles.videoBtn}
+            onPress={() => void viewRef.current?.enterFullscreen().catch(() => {})}
+            hitSlop={10}
+            accessibilityLabel="Vídeo em tela cheia"
+          >
+            <Text style={styles.videoBtnTxt}>⛶</Text>
+          </PressScale>
+        </View>
+      ) : null}
+    </View>
+  );
+}
+
+export function Gallery({
+  items, index, onClose,
+}: {
+  items: GalleryMedia[];
   index: number | null;
   onClose: () => void;
 }) {
   const { width: W, height: H } = useWindowDimensions();
   const [page, setPage] = useState(0);
   const [mounted, setMounted] = useState(false);
+  const [closing, setClosing] = useState(false);
   const progress = useState(() => new Animated.Value(0))[0];
   // RN 0.88: o ref do ScrollView expõe scrollTo via ScrollViewInstance.
   const scrollRef = useRef<any>(null);
@@ -78,6 +190,7 @@ export function Gallery({
   useEffect(() => {
     if (index === null) return;
     closingRef.current = false;
+    setClosing(false);
     setPage(index);
     setMounted(true);
     progress.setValue(isReducedMotion() ? 1 : 0);
@@ -93,9 +206,11 @@ export function Gallery({
   }, [index, progress, W]);
 
   // Saída suave antes de avisar o pai (que desmonta a galeria).
+  // closing pausa o vídeo já no início da saída.
   const close = useCallback(() => {
     if (closingRef.current) return;
     closingRef.current = true;
+    setClosing(true);
     Animated.timing(progress, {
       toValue: 0, duration: isReducedMotion() ? 0 : 230,
       easing: Easing.in(Easing.cubic), useNativeDriver: true,
@@ -108,6 +223,7 @@ export function Gallery({
   }, [onClose, progress]);
 
   if (index === null || !mounted) return null;
+  const current = items[page];
   return (
     <Modal visible transparent animationType="none" onRequestClose={close}>
       <Animated.View
@@ -131,9 +247,19 @@ export function Gallery({
             setPage(Math.round(e.nativeEvent.contentOffset.x / W))
           }
         >
-          {images.map((src, i) => (
-            <ZoomPage key={i} source={src} width={W} height={H} />
-          ))}
+          {items.map((item, i) =>
+            item.type === 'video' ? (
+              <VideoPage
+                key={i}
+                item={item}
+                width={W}
+                height={H}
+                active={mounted && !closing && page === i}
+              />
+            ) : (
+              <ZoomPage key={i} source={item.image} width={W} height={H} />
+            ),
+          )}
         </ScrollView>
         <View style={styles.closeWrap}>
           <PressScale
@@ -147,7 +273,10 @@ export function Gallery({
         </View>
         <View style={styles.counter}>
           <Text style={styles.counterTxt}>
-            {page + 1} de {images.length} · pinçe ou toque duas vezes para ampliar
+            {page + 1} de {items.length}
+            {current?.type === 'video'
+              ? ' · toque para pausar'
+              : ' · pinçe ou toque duas vezes para ampliar'}
           </Text>
         </View>
       </Animated.View>
@@ -170,4 +299,35 @@ const styles = StyleSheet.create({
     paddingHorizontal: 14, paddingVertical: 7,
   },
   counterTxt: { color: 'rgba(255,255,255,0.92)', fontSize: 13 },
+  playOverlay: {
+    position: 'absolute', top: 0, left: 0, right: 0, bottom: 0,
+    alignItems: 'center', justifyContent: 'center',
+  },
+  playCircle: {
+    width: 68, height: 68, borderRadius: 34,
+    backgroundColor: 'rgba(0,0,0,0.55)',
+    borderWidth: 2, borderColor: 'rgba(255,255,255,0.9)',
+    alignItems: 'center', justifyContent: 'center',
+  },
+  playGlyph: { color: '#fff', fontSize: 28, marginLeft: 4 },
+  videoBar: {
+    flexDirection: 'row', alignItems: 'center', gap: 10,
+    paddingHorizontal: 16, paddingTop: 12,
+  },
+  videoBtn: {
+    width: 44, height: 44, borderRadius: 22,
+    backgroundColor: 'rgba(255,255,255,0.16)',
+    borderWidth: 1, borderColor: 'rgba(255,255,255,0.28)',
+    alignItems: 'center', justifyContent: 'center',
+  },
+  videoBtnTxt: { color: '#fff', fontSize: 17 },
+  videoCaption: { flex: 1, color: 'rgba(255,255,255,0.92)', fontSize: 14 },
+  videoError: {
+    position: 'absolute', top: 0, left: 0, right: 0, bottom: 0,
+    alignItems: 'center', justifyContent: 'center',
+    backgroundColor: 'rgba(0,0,0,0.55)', paddingHorizontal: 28,
+  },
+  videoErrorTxt: {
+    color: '#fff', fontSize: 15, lineHeight: 21, textAlign: 'center',
+  },
 });

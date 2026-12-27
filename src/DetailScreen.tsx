@@ -65,13 +65,18 @@ const ACTION_TITLE: Record<ActionKind, string> = {
  * de encaixe às posições reais das fotos.
  */
 function ShotThumb({
-  source, index, total, onOpen,
+  item, index, total, onOpen,
 }: {
-  source: any;
+  item: import('./meta').GalleryMedia;
   index: number;
   total: number;
   onOpen: (i: number) => void;
 }) {
+  // Retrato (apps) mantém 150x300; paisagem (jogo/vídeo) fica mais
+  // larga e baixa, sem cortar a cena no cover.
+  const wide = !!item.aspect && item.aspect > 1.2;
+  const thumbW = wide ? Math.round(190 * Math.min(item.aspect!, 1.9)) : SHOT_W;
+  const thumbH = wide ? 190 : 300;
   const { C } = useTheme();
   const styles = useMemo(() => makeStyles(C, false), [C]);
   const touch = useRef<{ x: number; y: number; t: number } | null>(null);
@@ -102,10 +107,28 @@ function ShotThumb({
         press(1);
       }}
       accessibilityRole="button"
-      accessibilityLabel={`Captura de tela ${index + 1} de ${total}`}
+      accessibilityLabel={
+        item.type === 'video'
+          ? `Assistir ao vídeo ${index + 1} de ${total}: ${item.caption}`
+          : `Captura de tela ${index + 1} de ${total}`
+      }
     >
       <Animated.View style={{ transform: [{ scale }] }}>
-        <Image source={source} style={styles.shot} resizeMode="cover" />
+        <Image
+          source={item.image}
+          style={[styles.shot, { width: thumbW, height: thumbH }]}
+          resizeMode="cover"
+        />
+        {item.type === 'video' ? (
+          <View style={styles.shotPlay} pointerEvents="none">
+            <View style={styles.shotPlayCircle}>
+              <Text style={styles.shotPlayGlyph}>▶</Text>
+            </View>
+            <View style={styles.shotVideoTag}>
+              <Text style={styles.shotVideoTagTxt}>VÍDEO</Text>
+            </View>
+          </View>
+        ) : null}
       </Animated.View>
     </Pressable>
   );
@@ -605,7 +628,7 @@ export function DetailScreen({
           </View>
         </View>
 
-        {meta.screenshots.length > 0 ? (
+        {meta.media.length > 0 ? (
           <ScrollView
             horizontal
             showsHorizontalScrollIndicator={false}
@@ -615,15 +638,27 @@ export function DetailScreen({
             keyboardShouldPersistTaps="handled"
             style={styles.carousel}
             contentContainerStyle={styles.carouselContent}
-            snapToOffsets={meta.screenshots.map((_, i) => i * (SHOT_W + SHOT_GAP))}
+            snapToOffsets={meta.media.map((_, i) =>
+              meta.media
+                .slice(0, i)
+                .reduce(
+                  (acc, m) =>
+                    acc +
+                    (m.aspect && m.aspect > 1.2
+                      ? Math.round(190 * Math.min(m.aspect, 1.9))
+                      : SHOT_W) +
+                    SHOT_GAP,
+                  0,
+                ),
+            )}
             decelerationRate="fast"
           >
-            {meta.screenshots.map((src, i) => (
+            {meta.media.map((item, i) => (
               <ShotThumb
                 key={i}
-                source={src}
+                item={item}
                 index={i}
-                total={meta.screenshots.length}
+                total={meta.media.length}
                 onOpen={openGallery}
               />
             ))}
@@ -761,7 +796,7 @@ export function DetailScreen({
         ) : null}
       </ScrollView>
 
-      <Gallery images={meta.screenshots} index={gallery} onClose={() => setGallery(null)} />
+      <Gallery items={meta.media} index={gallery} onClose={() => setGallery(null)} />
 
       {/* Detalhes, deslizando por cima da página (novidades ficam aqui) */}
       {detailsOpen ? (
@@ -872,10 +907,29 @@ const makeStyles = (C: Palette, isDark: boolean) => StyleSheet.create({
   },
   chipTxt: { fontSize: 14.5, fontWeight: '600', color: C.ink },
   carousel: { marginHorizontal: -20 },
-  carouselContent: { gap: SHOT_GAP, paddingHorizontal: 20, paddingVertical: 18 },
+  carouselContent: { gap: SHOT_GAP, paddingHorizontal: 20, paddingVertical: 18, alignItems: 'center' },
   shot: {
     width: SHOT_W, height: 300, borderRadius: 16, backgroundColor: C.white,
     borderWidth: 1, borderColor: C.lineL,
+  },
+  shotPlay: {
+    position: 'absolute', top: 0, left: 0, right: 0, bottom: 0,
+    alignItems: 'center', justifyContent: 'center',
+  },
+  shotPlayCircle: {
+    width: 54, height: 54, borderRadius: 27,
+    backgroundColor: 'rgba(0,0,0,0.55)',
+    borderWidth: 2, borderColor: 'rgba(255,255,255,0.9)',
+    alignItems: 'center', justifyContent: 'center',
+  },
+  shotPlayGlyph: { color: '#fff', fontSize: 22, marginLeft: 3 },
+  shotVideoTag: {
+    position: 'absolute', left: 10, bottom: 10,
+    backgroundColor: 'rgba(0,0,0,0.65)', borderRadius: 8,
+    paddingHorizontal: 8, paddingVertical: 3,
+  },
+  shotVideoTagTxt: {
+    color: '#fff', fontSize: 11, fontWeight: '800', letterSpacing: 0.4,
   },
   body: { color: C.ink, fontSize: 15.5, lineHeight: 22 },
   bodyStrong: { color: C.ink, fontWeight: '700' },

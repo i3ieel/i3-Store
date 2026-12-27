@@ -10,6 +10,16 @@ import type { ImageSourcePropType } from 'react-native';
 import { STORE_BASE } from './api';
 import type { CatalogApp } from './types';
 
+/** Item de galeria pronto para a tela (imagem ou vídeo com poster). */
+export interface GalleryMedia {
+  type: 'image' | 'video';
+  /** Imagem exibida: a captura, ou o poster do vídeo. */
+  image: ImageSourcePropType;
+  videoUri?: string;
+  caption: string;
+  aspect?: number | null;
+}
+
 export interface AppMeta {
   tagline: string;
   about: string;
@@ -18,11 +28,12 @@ export interface AppMeta {
   iconBg: string;
   iconLabel: string;
   screenshots: ImageSourcePropType[];
+  media: GalleryMedia[];
   /** Chip extra da página do aplicativo (além de categoria e Grátis). */
   chip?: string;
 }
 
-export const META: Record<string, AppMeta> = {
+export const META: Record<string, Omit<AppMeta, 'media'> & { media?: GalleryMedia[] }> = {
   'minha-escala': {
     tagline: 'Trabalho, folga, horas e clima no bolso.',
     about:
@@ -77,6 +88,46 @@ export const META: Record<string, AppMeta> = {
       require('../assets/apps/lista-shot-05-login.jpg'),
     ],
   },
+  'salto-zero': {
+    tagline: 'Arena de tiro 2D: pule, mire e vença os bots.',
+    about:
+      'SALTO ZERO é um jogo de arena 2D em estação orbital: pulo duplo com propulsor, joystick de mira 360°, 12 armas para pegar pela arena e bots com personalidade própria.\n\n• 8 mapas + aleatório, incluindo a nave Aurora inteira com salas, portas automáticas e gravidade baixa fora dela\n• 5 modos: Arena Livre, Equipe x Equipe, Capturar o Núcleo, Defender a Área e Sobrevivência\n• Personalização completa do personagem e skins de armas\n• Aura de escudo e cura, portais, eventos e objetos interativos\n• Controles de toque personalizáveis, música e sons do próprio jogo\n• Funciona sem internet, sem conta dentro do jogo\n\nVersão beta, em teste: pode ter falhas, e sua avaliação ajuda a corrigir.',
+    safety:
+      'O jogo não pede conta nem internet: configurações e melhor resultado ficam salvos só no seu aparelho. O login com Google é só da loja, para contar um download por conta e ligar sua avaliação ao seu perfil. Nenhum dado é vendido ou compartilhado.',
+    icon: require('../assets/apps/salto-zero-icon.png'),
+    chip: 'BETA',
+    iconBg: '#49308d',
+    iconLabel: 'SZ',
+    screenshots: [
+      require('../assets/apps/salto-shot-01-nave.jpg'),
+      require('../assets/apps/salto-shot-02-personalizacao.jpg'),
+      require('../assets/apps/salto-shot-03-aura.jpg'),
+      require('../assets/apps/salto-shot-04-fora-da-nave.jpg'),
+      require('../assets/apps/salto-shot-05-modos.jpg'),
+      require('../assets/apps/salto-shot-06-mapa-gelo.jpg'),
+      require('../assets/apps/salto-shot-07-mapa-cidade.jpg'),
+      require('../assets/apps/salto-shot-08-mapas.jpg'),
+    ],
+    // Reserva offline: poster/capturas locais; o vídeo em si vem do
+    // servidor da loja (mesmo arquivo do site, nos dois endereços).
+    media: [
+      {
+        type: 'video',
+        image: require('../assets/apps/salto-zero-video-poster.jpg'),
+        videoUri: `${STORE_BASE}/assets/salto-zero-video-v1.mp4`,
+        caption: 'Veja o SALTO ZERO em ação',
+        aspect: 1.778,
+      },
+      { type: 'image', image: require('../assets/apps/salto-shot-01-nave.jpg'), caption: 'A nave Aurora: salas e portas automáticas', aspect: 2.166 },
+      { type: 'image', image: require('../assets/apps/salto-shot-02-personalizacao.jpg'), caption: 'Personalize seu personagem', aspect: 2.166 },
+      { type: 'image', image: require('../assets/apps/salto-shot-03-aura.jpg'), caption: 'Aura de escudo e cura contornando o corpo', aspect: 2.166 },
+      { type: 'image', image: require('../assets/apps/salto-shot-04-fora-da-nave.jpg'), caption: 'Fora da nave: gravidade do espaço', aspect: 2.166 },
+      { type: 'image', image: require('../assets/apps/salto-shot-05-modos.jpg'), caption: '5 modos de partida', aspect: 2.166 },
+      { type: 'image', image: require('../assets/apps/salto-shot-06-mapa-gelo.jpg'), caption: 'Mapa novo: Lua de Gelo', aspect: 2.166 },
+      { type: 'image', image: require('../assets/apps/salto-shot-07-mapa-cidade.jpg'), caption: 'Mapa novo: Cidade Abandonada', aspect: 2.166 },
+      { type: 'image', image: require('../assets/apps/salto-shot-08-mapas.jpg'), caption: '8 mapas para escolher', aspect: 2.166 },
+    ],
+  },
   'site-de-ofertas': {
     tagline: 'Compare preços e ache a melhor oferta.',
     about: 'Futuro aplicativo: comparação de preços com anúncios reais das lojas.',
@@ -103,6 +154,23 @@ const initialsOf = (name: string): string =>
 export const metaOf = (app: CatalogApp): AppMeta => {
   const local = META[app.id];
   const shots = (app.screenshots ?? []).filter(Boolean);
+  // Galeria: media do servidor (imagem + vídeo) primeiro; depois as
+  // capturas do servidor; por último a reserva local conhecida.
+  const serverMedia = (app.media ?? []).filter((m) => m && m.src);
+  const localMedia: GalleryMedia[] =
+    local?.media ??
+    (local?.screenshots ?? []).map((image) => ({ type: 'image', image, caption: '' }));
+  const media: GalleryMedia[] = serverMedia.length
+    ? serverMedia.map((m) => ({
+        type: m.type,
+        image: { uri: absolute(m.type === 'video' ? m.poster || m.src : m.src) },
+        videoUri: m.type === 'video' ? absolute(m.src) : undefined,
+        caption: m.caption || '',
+        aspect: m.aspect ?? null,
+      }))
+    : shots.length
+      ? shots.map((u) => ({ type: 'image' as const, image: { uri: absolute(u) }, caption: '' }))
+      : localMedia;
   return {
     tagline: app.tagline || local?.tagline || '',
     about: app.about || local?.about || '',
@@ -114,5 +182,6 @@ export const metaOf = (app: CatalogApp): AppMeta => {
     screenshots: shots.length
       ? shots.map((u) => ({ uri: absolute(u) }))
       : local?.screenshots ?? [],
+    media,
   };
 };
